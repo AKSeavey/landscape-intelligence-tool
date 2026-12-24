@@ -95,10 +95,12 @@ def test_type_and_percentage_must_be_the_same_year():
 
 
 def test_cli_finishes_when_the_requested_year_has_no_map(engine, monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "LandscapeEngine", lambda *_: engine)
+    monkeypatch.setattr(cli, "LandscapeEngine", lambda: engine)
     boundary = tmp_path / "area.geojson"
     boundary.write_text(json.dumps(SQUARE))
     out = tmp_path / "out"
-    assert cli.main([str(boundary), "--year", "1950", "--out", str(out)]) == 0
+    args = ["lit", "--aoi", str(boundary), "--year", "1950", "--out", str(out)]
+    monkeypatch.setattr("sys.argv", args)
+    assert cli.main() == 0
     assert (out / "profile.json").exists()
     assert not (out / "impervious.tif").exists()
