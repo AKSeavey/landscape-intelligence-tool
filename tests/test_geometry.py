@@ -134,3 +134,36 @@ def test_adjacent_parcels_are_merged(triangles):
         aoi = build_aoi(data)
         assert aoi.area_ha == pytest.approx(whole.area_ha, rel=1e-5)
         assert not aoi.warnings
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"type": ["Polygon"], "coordinates": []},
+        {"type": {"a": 1}},
+        {"coordinates": []},
+        {"type": "GeometryCollection", "geometries": 5},
+        {"type": "FeatureCollection", "features": {"type": "Feature"}},
+        {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None}, 3]},
+        {"type": "Feature", "geometry": None},
+        {"type": "Polygon", "coordinates": 7},
+        {"type": "Polygon", "coordinates": []},
+        {"type": "Polygon"},
+        {"type": "Polygon", "coordinates": [[[0, 0], [1, math.nan], [1, 1], [0, 0]]]},
+    ],
+)
+def test_malformed_geojson_is_a_validation_error(data):
+    with pytest.raises(InvalidAOIError):
+        build_aoi(data)
+
+
+def test_vertex_limit_also_applies_after_merging():
+    n, step = 52, 0.001
+    size = n * step
+    bars = []
+    for i in range(n):
+        a = i * step
+        bars.append(mapping(shapely.box(-106.6 + a, 35, -106.6 + a + step / 2, 35 + size)))
+        bars.append(mapping(shapely.box(-106.6, 35 + a, -106.6 + size, 35 + a + step / 2)))
+    with pytest.raises(InvalidAOIError, match="vertices"):
+        build_aoi({"type": "GeometryCollection", "geometries": bars})

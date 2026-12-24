@@ -1,7 +1,6 @@
 """AOI parsing, validation and area-preserving projection helpers."""
 
 import json
-import math
 from typing import Any
 
 import numpy as np
@@ -57,11 +56,16 @@ def _collect_polygons(data: Any, nested: bool = False) -> list[BaseGeometry]:
             return []
         raise InvalidAOIError("GeoJSON must be an object.")
     kind = data.get("type")
+    if not isinstance(kind, str):
+        raise InvalidAOIError("The GeoJSON has a missing or invalid type.")
     if kind == "Feature":
-        return _collect_polygons(data.get("geometry") or {}, nested)
+        return _collect_polygons(data.get("geometry"), nested)
     members = {"FeatureCollection": "features", "GeometryCollection": "geometries"}
     if kind in members:
-        return [g for m in data.get(members[kind]) or [] for g in _collect_polygons(m, True)]
+        items = data.get(members[kind]) or []
+        if not isinstance(items, list):
+            raise InvalidAOIError(f"The {members[kind]} in this GeoJSON must be a list.")
+        return [g for item in items for g in _collect_polygons(item, True)]
     if kind not in ("Polygon", "MultiPolygon"):
         if nested:
             return []
@@ -70,6 +74,11 @@ def _collect_polygons(data: Any, nested: bool = False) -> list[BaseGeometry]:
         return list(shapely.get_parts(shapely.force_2d(shape(data))))
     except Exception as exc:
         raise InvalidAOIError("The polygon coordinates could not be read.") from exc
+
+
+def _check_vertices(polygons: list[BaseGeometry]) -> None:
+    if sum(shapely.get_num_coordinates(p) for p in polygons) > MAX_VERTICES:
+        raise InvalidAOIError(f"The area has more than {MAX_VERTICES:,} vertices. Simplify it.")
 
 
 def _segments(polygons: list[BaseGeometry]) -> NDArray[np.float64]:
@@ -112,10 +121,9 @@ def build_aoi(geojson: dict[str, Any], name: str = "Untitled area") -> AOI:
         raise InvalidAOIError("The GeoJSON is nested too deeply.") from exc
     if not polygons:
         raise InvalidAOIError("No polygon was found.")
-    if sum(shapely.get_num_coordinates(p) for p in polygons) > MAX_VERTICES:
-        raise InvalidAOIError(f"The area has more than {MAX_VERTICES:,} vertices. Simplify it.")
+    _check_vertices(polygons)
     for p in polygons:
-        if p.is_empty or not all(math.isfinite(v) for v in p.bounds):
+        if p.is_empty or not np.isfinite(shapely.get_coordinates(p)).all():
             raise InvalidAOIError("The polygon is empty or has invalid coordinates.")
         w, s, e, n = p.bounds
         if w < -180 or e > 180 or s < -90 or n > 90:
@@ -128,6 +136,7 @@ def build_aoi(geojson: dict[str, Any], name: str = "Untitled area") -> AOI:
     geometry = polygonal(unary_union([polygonal(shapely.make_valid(p)) for p in polygons]))
     if geometry.is_empty:
         raise InvalidAOIError("The polygon has no area.")
+    _check_vertices([geometry])  # merging adds a vertex at every crossing
     geometry = shapely.orient_polygons(shapely.normalize(geometry))
 
     w, s, e, n = geometry.bounds
