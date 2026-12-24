@@ -27,7 +27,19 @@ def test_profile_round_trip_and_exports(api):
     earlier = api.get(f"{base}/land-cover.png", params={"year": 1985})
     assert earlier.content.startswith(b"\x89PNG") and earlier.headers["x-corners"]
     assert api.get(f"{base}/land-cover.png", params={"year": 1900}).status_code == 422
-    for kind in ("json", "csv", "geojson", "html", "tif", "change-tif"):
+    for layer in ("impervious", "built-type"):
+        image = api.get(f"{base}/{layer}.png", params={"year": 1985})
+        assert image.content.startswith(b"\x89PNG")
+    for kind in (
+        "json",
+        "csv",
+        "geojson",
+        "html",
+        "tif",
+        "change-tif",
+        "impervious-tif",
+        "built-type-tif",
+    ):
         response = api.get(f"{base}/export/{kind}")
         assert response.status_code == 200 and response.content
     assert "<b>Test" not in api.get(f"{base}/export/html").text

@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
@@ -12,13 +12,16 @@ from lit_core import __version__
 from lit_core.analysis.change import analyze_change
 from lit_core.analysis.ecology import analyze_ecology
 from lit_core.analysis.imagery import summarize_scenes
+from lit_core.analysis.impervious import analyze_built_type, analyze_impervious
 from lit_core.analysis.land_cover import analyze_land_cover
 from lit_core.analysis.series import analyze_series
 from lit_core.catalog import CHANGE_LIMITATIONS
 from lit_core.contracts import (
     AOI,
+    BuiltTypeResult,
     EcologyResult,
     ImageryResult,
+    ImperviousResult,
     LandCoverChangeResult,
     LandCoverResult,
     LandCoverSeriesResult,
@@ -33,10 +36,12 @@ from lit_core.geometry import REPAIR_WARNING, build_aoi
 from lit_core.http import DataClient
 from lit_core.providers.base import CategoricalRaster, LandCoverProvider
 from lit_core.providers.ecoregions import EPAProvider, ResolveProvider
-from lit_core.providers.nlcd import AnnualNLCDProvider
+from lit_core.providers.nlcd import AnnualNLCDProvider, BuiltTypeProvider, ImperviousProvider
 from lit_core.providers.stac import STACProvider, landsat_provider, sentinel2_provider
 
 T = TypeVar("T")
+S = TypeVar("S", LandCoverSeriesResult, ImperviousResult, BuiltTypeResult)
+R = TypeVar("R", bound=tuple[CategoricalRaster, ...])
 log = logging.getLogger("lit.profile")
 
 DEFAULT_IMAGERY_DAYS = 90
@@ -76,6 +81,8 @@ class LandscapeEngine:
     ):
         self.client = client or DataClient()
         self.land_cover = land_cover or AnnualNLCDProvider(self.client)
+        self.impervious = ImperviousProvider(self.client)
+        self.built_type = BuiltTypeProvider(self.client)
         self.resolve = ResolveProvider(self.client)
         self.epa = EPAProvider(self.client)
         self.sentinel2 = sentinel2_provider(self.client)
@@ -109,37 +116,67 @@ class LandscapeEngine:
     def land_cover_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
         return self.land_cover.fetch(aoi, year)
 
-    def land_cover_series(self, aoi: AOI) -> tuple[LandCoverSeriesResult, SourceRef]:
+    def impervious_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
+        return self.impervious.fetch(aoi, year)
+
+    def built_type_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
+        return self.built_type.fetch(aoi, year)
+
+    def _every_year(
+        self, years: list[int], load: Callable[[int], R], analyze: Callable[[Iterator[R]], S]
+    ) -> tuple[S, SourceRef]:
         """Load every year, a few at a time, and stop early if the service is failing."""
-        years = self.land_cover.years()
         missing: list[int] = []
         loaded: list[SourceRef] = []
 
-        def rasters() -> Iterator[CategoricalRaster]:
+        def rasters() -> Iterator[R]:
             with ThreadPoolExecutor(max_workers=SERIES_WORKERS) as pool:
                 for start in range(0, len(years), SERIES_WORKERS):
                     batch = years[start : start + SERIES_WORKERS]
-                    jobs = {y: pool.submit(self.land_cover_raster, aoi, y) for y in batch}
+                    jobs = {y: pool.submit(load, y) for y in batch}
                     for year, job in jobs.items():
                         try:
-                            raster = job.result()
+                            found = job.result()
                         except ProviderError:
                             missing.append(year)
                             continue
-                        loaded.append(raster.source)
-                        yield raster
+                        loaded.extend(raster.source for raster in found)
+                        yield found
                     if len(missing) > MAX_MISSING_YEARS:
-                        raise ProviderError("Too many years of land cover could not be loaded.")
+                        raise ProviderError("Too many years of data could not be loaded.")
 
-        result = analyze_series(rasters(), aoi)
+        result = analyze(rasters())
         if missing:
             result.warnings.append(f"No data could be loaded for {', '.join(map(str, missing))}.")
         source = loaded[-1].model_copy(
             update={
                 "vintage": f"{result.years[0]} to {result.years[-1]}, annual",
                 "request_urls": [url for s in loaded for url in s.request_urls],
-                "limitations": CHANGE_LIMITATIONS + loaded[-1].limitations,
             }
+        )
+        return result, source
+
+    def land_cover_series(self, aoi: AOI) -> tuple[LandCoverSeriesResult, SourceRef]:
+        result, source = self._every_year(
+            self.land_cover.years(),
+            lambda year: (self.land_cover_raster(aoi, year),),
+            lambda found: analyze_series((raster for (raster,) in found), aoi),
+        )
+        source.limitations = CHANGE_LIMITATIONS + source.limitations
+        return result, source
+
+    def impervious_series(self, aoi: AOI) -> tuple[ImperviousResult, SourceRef]:
+        return self._every_year(
+            self.impervious.years(),
+            lambda year: (self.impervious_raster(aoi, year),),
+            lambda found: analyze_impervious((raster for (raster,) in found), aoi),
+        )
+
+    def built_type_series(self, aoi: AOI) -> tuple[BuiltTypeResult, SourceRef]:
+        result, source = self._every_year(
+            self.built_type.years(),
+            lambda year: (self.impervious_raster(aoi, year), self.built_type_raster(aoi, year)),
+            lambda found: analyze_built_type(((kind, percent) for percent, kind in found), aoi),
         )
         return result, source
 
@@ -167,6 +204,17 @@ class LandscapeEngine:
             )
             return analyze_change(before, after, aoi), source
 
+        def impervious() -> tuple[ImperviousResult, SourceRef]:
+            # Every series uses the same free service, so take turns.
+            wait([jobs["land_cover_series"]])
+            return self.impervious_series(aoi)
+
+        def built_type() -> tuple[BuiltTypeResult, SourceRef]:
+            percent = jobs["impervious"].result()
+            if percent.status == "error":
+                raise ProviderError(percent.message or "Impervious surface could not be loaded.")
+            return self.built_type_series(aoi)
+
         def ecology(provider: ResolveProvider | EPAProvider) -> tuple[EcologyResult, SourceRef]:
             regions = provider.fetch(aoi)
             return analyze_ecology(regions, aoi), regions.source
@@ -185,7 +233,7 @@ class LandscapeEngine:
             )
             return result, source
 
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=10) as pool:
             current = pool.submit(self.land_cover_raster, aoi, params.land_cover_year)
             jobs = {
                 "land_cover": pool.submit(_run, "land_cover", land_cover),
@@ -198,6 +246,8 @@ class LandscapeEngine:
                 "sentinel2": pool.submit(_run, "sentinel2", lambda: imagery(self.sentinel2)),
                 "landsat": pool.submit(_run, "landsat", lambda: imagery(self.landsat)),
             }
+            jobs["impervious"] = pool.submit(_run, "impervious", impervious)
+            jobs["built_type"] = pool.submit(_run, "built_type", built_type)
             outcomes = {name: job.result().model_dump() for name, job in jobs.items()}
 
         return LandscapeProfile.model_validate(

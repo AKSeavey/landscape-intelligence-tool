@@ -6,7 +6,7 @@ Each service was checked in December 2026. All answered without an account, key 
 
 | Dataset | Service | Coverage | Resolution | Vintage | License |
 |---|---|---|---|---|---|
-| Annual NLCD Collection 1 | [MRLC](https://www.mrlc.gov/data/project/annual-nlcd) WCS | Conterminous U.S. | 30 m | 1985-2025 | U.S. public domain |
+| Annual NLCD Collection 1: land cover, fractional impervious surface, impervious descriptor | [MRLC](https://www.mrlc.gov/data/project/annual-nlcd) WCS | Conterminous U.S. | 30 m | 1985-2025 | U.S. public domain |
 | Terrestrial Ecoregions | [RESOLVE](https://ecoregions.appspot.com/), hosted by UNEP-WCMC | Global | Global-scale polygons | 2017 | CC BY 4.0 |
 | Level III and IV Ecoregions | [EPA](https://www.epa.gov/eco-research/ecoregions) MapServer | Conterminous U.S. | 1:250,000 | 2011 layer | U.S. public domain |
 | Sentinel-2 L2A | [Earth Search](https://earth-search.aws.element84.com/v1) STAC | Global | 10-60 m | Current | Copernicus open terms |

@@ -79,6 +79,22 @@ export interface LandCoverSeries {
   warnings: string[]
 }
 
+export interface Impervious {
+  years: number[]
+  average_percent: number[]
+  surface_ha: number[]
+  bands: SeriesItem[]
+  method: string
+  warnings: string[]
+}
+
+export interface BuiltType {
+  years: number[]
+  types: SeriesItem[]
+  method: string
+  warnings: string[]
+}
+
 export interface Ecology {
   system: string
   groups: { level: string; name: string; area_ha: number; percent: number }[]
@@ -125,9 +141,12 @@ export interface Profile {
   id: string
   generated_at: string
   aoi: AOI
+  parameters: { land_cover_year: number }
   land_cover: Outcome<LandCover>
   land_cover_change: Outcome<LandCoverChange>
   land_cover_series: Outcome<LandCoverSeries>
+  impervious: Outcome<Impervious>
+  built_type: Outcome<BuiltType>
   biomes: Outcome<Ecology>
   ecoregions: Outcome<Ecology>
   sentinel2: Outcome<Imagery>
@@ -202,7 +221,13 @@ export const createProfile = (aoi: AOI, options: ProfileOptions, signal: AbortSi
 
 export type Corners = [[number, number], [number, number], [number, number], [number, number]]
 
-export const landCoverPath = (id: string, year: number) => `${id}/land-cover.png?year=${year}`
+export type AnnualLayer = 'land_cover' | 'impervious' | 'built_type'
+
+export const isAnnual = (layer: string): layer is AnnualLayer =>
+  ['land_cover', 'impervious', 'built_type'].includes(layer)
+
+export const annualPath = (id: string, layer: AnnualLayer, year: number) =>
+  `${id}/${layer.replace('_', '-')}.png?year=${year}`
 
 export interface MapImage {
   url: string

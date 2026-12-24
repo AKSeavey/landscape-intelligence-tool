@@ -21,6 +21,16 @@
   @media print { body { padding: 0; } h2 { break-after: avoid; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
 </head>
+{% macro graph(chart, years, label) %}
+{% if years|length > 1 %}
+<svg class="chart" viewBox="-40 -8 {{ chart.width + 80 }} {{ chart.height + 40 }}" role="img" aria-label="{{ label }} from {{ years[0] }} to {{ years[-1] }}">
+{% for s in chart.shapes %}<polygon points="{{ s.points }}" fill="{{ s.color }}" stroke="#fff" stroke-width=".75"><title>{{ s.name }}</title></polygon>
+{% endfor %}
+{% for level in (0, 0.5, 1) %}<text x="-6" y="{{ chart.height * (1 - level) + 4 }}" text-anchor="end">{{ "%g"|format(level * chart.limit) }}%</text>{% endfor %}
+{% for year, x, _ in chart.ticks %}<text x="{{ x }}" y="{{ chart.height + 22 }}" text-anchor="middle">{{ year }}</text>{% endfor %}
+</svg>
+{% endif %}
+{% endmacro %}
 <body>
 <h1>{{ p.aoi.name }}</h1>
 <p class="muted">Landscape Intelligence Profile {{ p.id }}, generated {{ p.generated_at.strftime("%Y-%m-%d %H:%M UTC") }} with LIT {{ p.lit_version }}</p>
@@ -55,16 +65,24 @@
 {% endfor %}
 {% elif key == "land_cover_series" %}
 {% set r = m.result %}
-{% if r.years|length > 1 %}
-<svg class="chart" viewBox="-40 -8 {{ chart.width + 80 }} {{ chart.height + 40 }}" role="img" aria-label="Share of each broad land cover group from {{ r.years[0] }} to {{ r.years[-1] }}">
-{% for s in chart.shapes %}<polygon points="{{ s.points }}" fill="{{ s.color }}" stroke="#fff" stroke-width=".75"><title>{{ s.name }}</title></polygon>
-{% endfor %}
-{% for level in (0, 50, 100) %}<text x="-6" y="{{ chart.height * (1 - level / 100) + 4 }}" text-anchor="end">{{ level }}%</text>{% endfor %}
-{% for year, x, _ in chart.ticks %}<text x="{{ x }}" y="{{ chart.height + 22 }}" text-anchor="middle">{{ year }}</text>{% endfor %}
-</svg>
-{% endif %}
-<div class="scroll"><table><thead><tr><th>Broad group</th>{% for year, _, _ in chart.ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
-{% for g in r.groups %}<tr><td><span class="swatch" style="background:{{ g.color }}"></span>{{ g.name }}</td>{% for _, _, i in chart.ticks %}<td class="n">{{ "<0.1" if 0 < g.percent[i] < 0.05 else "%.1f"|format(g.percent[i]) }}%</td>{% endfor %}</tr>
+{{ graph(charts[key], r.years, 'Share of each broad land cover group') }}
+<div class="scroll"><table><thead><tr><th>Broad group</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
+{% for g in r.groups %}<tr><td><span class="swatch" style="background:{{ g.color }}"></span>{{ g.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "<0.1" if 0 < g.percent[i] < 0.05 else "%.1f"|format(g.percent[i]) }}%</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+{% elif key == "impervious" %}
+{% set r = m.result %}
+<p>Impervious surface covered {{ "{:,.0f}".format(r.surface_ha[-1]) }} ha in {{ r.years[-1] }}, or {{ "%.1f"|format(r.average_percent[-1]) }}% of the area{% if r.years|length > 1 %}, compared with {{ "{:,.0f}".format(r.surface_ha[0]) }} ha ({{ "%.1f"|format(r.average_percent[0]) }}%) in {{ r.years[0] }}{% endif %}. The graph shows how much land falls in each band.</p>
+{{ graph(charts[key], r.years, 'Share of land in each impervious band') }}
+<div class="scroll"><table><thead><tr><th>Share of the area</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
+<tr><td><strong>Average impervious cover</strong></td>{% for _, _, i in charts[key].ticks %}<td class="n"><strong>{{ "%.1f"|format(r.average_percent[i]) }}%</strong></td>{% endfor %}</tr>
+{% for g in r.bands %}<tr><td><span class="swatch" style="background:{{ g.color }}"></span>{{ g.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "<0.1" if 0 < g.percent[i] < 0.05 else "%.1f"|format(g.percent[i]) }}%</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+{% elif key == "built_type" %}
+{% set r = m.result %}
+<p>Impervious surface held by 30 m pixels labeled road, and by other built pixels such as buildings and parking. A road pixel can also include driveways or roofs, so the split is approximate.</p>
+{{ graph(charts[key], r.years, 'Share of the area covered by roads and by other built surfaces') }}
+<div class="scroll"><table><thead><tr><th>Impervious surface (ha)</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
+{% for t in r.types %}<tr><td><span class="swatch" style="background:{{ t.color }}"></span>{{ t.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "{:,.0f}".format(t.area_ha[i]) }}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>

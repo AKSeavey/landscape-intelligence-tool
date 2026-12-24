@@ -2,13 +2,15 @@ import type { Geometry } from 'geojson'
 import type { Map as MapLibre } from 'maplibre-gl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  annualPath,
+  type AnnualLayer,
   type AOI,
   createProfile,
   type DemoArea,
   forgetMapImages,
   getDemoAreas,
   getYears,
-  landCoverPath,
+  isAnnual,
   type Profile,
   type ProfileOptions,
   type Scene,
@@ -28,6 +30,8 @@ const isoDay = (daysAgo: number) =>
 const LAYERS: [Layer, string][] = [
   ['land_cover', 'Land cover'],
   ['land_cover_change', 'Land cover change'],
+  ['impervious', 'Impervious surface'],
+  ['built_type', 'Roads and other built surfaces'],
   ['biomes', 'Biomes and ecoregions'],
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
@@ -43,6 +47,13 @@ function legendFor(profile: Profile, layer: Layer, years: number[]): ImageDetail
       ? series.classes.filter((c) => years.some((y) => c.area_ha[series.years.indexOf(y)] > 0))
       : cover.classes
     return classes.map((c) => ({ color: c.color, label: c.name }))
+  }
+  if (layer === 'impervious' && profile.impervious.result) {
+    const bands = profile.impervious.result.bands.slice(1)
+    return bands.map((b) => ({ color: b.color, label: b.name }))
+  }
+  if (layer === 'built_type' && profile.built_type.result) {
+    return profile.built_type.result.types.map((t) => ({ color: t.color, label: t.name }))
   }
   if (layer === 'land_cover_change' && change) {
     return change.classes.items
@@ -150,24 +161,26 @@ export function App() {
     }
   }
 
-  const cover = profile?.land_cover.result
   const change = profile?.land_cover_change.result
-  const timeline = profile?.land_cover_series.result?.years ?? []
-  const year = mapYear ?? cover?.year ?? null
-  const timed = layer === 'land_cover' && year !== null && timeline.length > 1
+  const year = mapYear ?? profile?.parameters.land_cover_year ?? null
+  const annual: AnnualLayer | null =
+    isAnnual(layer) ? layer : null
+  const series = annual === 'land_cover' ? 'land_cover_series' : annual
+  const timeline = (series && profile?.[series].result?.years) || []
+  const timed = annual !== null && year !== null && timeline.length > 1
   const swipe = timed ? compare : null
 
-  const showYear = useCallback((next: number) => {
+  const showYear = useCallback((next: number, on: AnnualLayer) => {
     setMapYear(next)
     setCompare(null)
-    setLayer('land_cover')
+    setLayer(on)
   }, [])
   const onShown = useCallback(
     (id: string, path: string) => setShown((current) => ({ ...current, [id]: path })),
     [],
   )
   const isShown = (id: string, wanted: number) =>
-    shown[id] === landCoverPath(profile!.id, wanted)
+    shown[id] === annualPath(profile!.id, annual!, wanted)
   const yearsShown =
     !timed ||
     (isShown('land-cover', swipe?.left ?? year) &&
@@ -189,11 +202,14 @@ export function App() {
         : rect && rect.x >= divider
           ? [swipe.right]
           : [swipe.left, swipe.right]
+    const dates =
+      shownYears.length > 1
+        ? `, ${shownYears[0]} (left) and ${shownYears[1]} (right)`
+        : `, ${shownYears[0]}`
     const when = {
-      land_cover:
-        shownYears.length > 1
-          ? `, ${shownYears[0]} (left) and ${shownYears[1]} (right)`
-          : `, ${shownYears[0]}`,
+      land_cover: dates,
+      impervious: dates,
+      built_type: dates,
       land_cover_change: change ? `, ${change.start_year} to ${change.end_year}` : '',
       biomes: '',
       ecoregions: '',
@@ -293,7 +309,7 @@ export function App() {
                 year={year}
                 shown={yearsShown}
                 compare={swipe}
-                onYear={showYear}
+                onYear={(next) => showYear(next, annual!)}
                 onCompare={setCompare}
               />
             )}

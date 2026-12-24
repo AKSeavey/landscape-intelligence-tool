@@ -7,7 +7,6 @@ In priority order.
 3. **Soils.** SSURGO map units and texture from USDA Soil Data Access.
 4. **Hydrology.** Streams, water bodies and watersheds from USGS services.
 5. **MCP server.** Expose `lit_core` profiles as tools.
-6. **Impervious surface.** Annual NLCD fractional impervious product.
-7. **Fragmentation metrics.** Patch size and edge density, with documented limits.
-8. **Global land cover.** ESA WorldCover provider for areas outside NLCD.
-9. **Vegetation time series.** Seasonal and annual trends.
+6. **Fragmentation metrics.** Patch size and edge density, with documented limits.
+7. **Global land cover.** ESA WorldCover provider for areas outside NLCD.
+8. **Vegetation time series.** Seasonal and annual trends.

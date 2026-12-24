@@ -17,13 +17,15 @@ from rasterio.warp import Resampling, calculate_default_transform, reproject, tr
 
 from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
-from lit_core.contracts import AOI, LandCoverSeriesResult, LandscapeProfile, ModuleOutcome
+from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome, SeriesItem
 from lit_core.providers.base import CategoricalRaster
 
 MODULES = {
     "land_cover": "Land cover",
     "land_cover_series": "Land cover over time",
     "land_cover_change": "Land cover change",
+    "impervious": "Impervious surface",
+    "built_type": "Roads and other built surfaces",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
@@ -88,6 +90,21 @@ def to_csv(profile: LandscapeProfile) -> str:
                 for year, hectares, share in zip(series.years, s.area_ha, s.percent, strict=True):
                     row("land_cover_series", prefix, "", s.name, round(hectares, 2), "ha", year)
                     row("land_cover_series", prefix, "", s.name, round(share, 2), "percent", year)
+    if hard := profile.impervious.result:
+        for i, year in enumerate(hard.years):
+            for name, value, unit in (
+                ("Average impervious cover", hard.average_percent[i], "percent"),
+                ("Impervious area", hard.surface_ha[i], "ha"),
+            ):
+                row("impervious", "total", "", name, round(value, 2), unit, year)
+            for s in hard.bands:
+                row("impervious", "band", "", s.name, round(s.area_ha[i], 2), "ha", year)
+                row("impervious", "band", "", s.name, round(s.percent[i], 2), "percent", year)
+    if built := profile.built_type.result:
+        for t in built.types:
+            for year, hectares, share in zip(built.years, t.area_ha, t.percent, strict=True):
+                row("built_type", "impervious", "", t.name, round(hectares, 2), "ha", year)
+                row("built_type", "impervious", "", t.name, round(share, 2), "percent", year)
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -133,30 +150,37 @@ def to_geojson(profile: LandscapeProfile) -> str:
 CHART_WIDTH, CHART_HEIGHT = 800, 280
 
 
-def _chart(series: LandCoverSeriesResult) -> dict[str, Any]:
-    """Stacked area shapes for the report, with the largest group at the bottom."""
-    first, last = series.years[0], series.years[-1]
+def _chart(years: list[int], items: list[SeriesItem], fit: bool = False) -> dict[str, Any]:
+    """Stacked area shapes for the report, first item at the bottom.
+
+    The axis ends at 100%, or just above the data when fit is set.
+    """
+    first, last = years[0], years[-1]
+    peak = float(np.sum([i.percent for i in items], axis=0).max())
+    limit = next(n for n in (1, 2, 5, 10, 20, 40, 60, 80, 100) if n >= min(peak, 100))
+    limit = limit if fit else 100
     span = max(1, last - first)
 
     def x(year: int) -> float:
         return round((year - first) / span * CHART_WIDTH, 1)
 
-    base = np.zeros(len(series.years))
+    base = np.zeros(len(years))
     shapes = []
-    for item in series.groups:
+    for item in items:
         top = base + np.array(item.percent)
-        edge = [*zip(series.years, top, strict=True)]
-        edge += reversed([*zip(series.years, base, strict=True)])
-        points = " ".join(f"{x(y)},{CHART_HEIGHT * (1 - p / 100):.1f}" for y, p in edge)
+        edge = [*zip(years, top, strict=True)]
+        edge += reversed([*zip(years, base, strict=True)])
+        points = " ".join(f"{x(y)},{CHART_HEIGHT * (1 - p / limit):.1f}" for y, p in edge)
         shapes.append({"points": points, "color": item.color, "name": item.name})
         base = top
-    ticks = sorted({first, last, *(y for y in series.years if y % 10 == 0)})
+    ticks = sorted({first, last, *(y for y in years if y % 10 == 0)})
     ticks = [y for y in ticks if y in (first, last) or (y - first > 3 and last - y > 3)]
     return {
         "width": CHART_WIDTH,
         "height": CHART_HEIGHT,
+        "limit": limit,
         "shapes": shapes,
-        "ticks": [(year, x(year), series.years.index(year)) for year in ticks],
+        "ticks": [(year, x(year), years.index(year)) for year in ticks],
     }
 
 
@@ -164,9 +188,16 @@ def to_html(profile: LandscapeProfile) -> str:
     env = Environment(
         loader=PackageLoader("lit_core"), autoescape=select_autoescape(), trim_blocks=True
     )
-    series = profile.land_cover_series.result
+    series, hard = profile.land_cover_series.result, profile.impervious.result
+    built = profile.built_type.result
     return env.get_template("report.html").render(
-        p=profile, modules=outcomes(profile), chart=_chart(series) if series else None
+        p=profile,
+        modules=outcomes(profile),
+        charts={
+            "land_cover_series": _chart(series.years, series.groups) if series else None,
+            "impervious": _chart(hard.years, hard.bands[1:], fit=True) if hard else None,
+            "built_type": _chart(built.years, built.types, fit=True) if built else None,
+        },
     )
 
 
@@ -212,7 +243,7 @@ def _cog(
 
 
 def to_geotiff(raster: CategoricalRaster, aoi: AOI) -> bytes:
-    """Clipped land cover as a Cloud Optimized GeoTIFF with the official color table."""
+    """Clipped raster as a Cloud Optimized GeoTIFF with its color table."""
     colors = {k: (*_rgb(v.color), 255) for k, v in raster.legend.items()}
     return _cog(_clip(raster, aoi), raster, raster.nodata, {"year": str(raster.year)}, colors)
 
@@ -227,10 +258,13 @@ def to_change_geotiff(before: CategoricalRaster, after: CategoricalRaster, aoi: 
     return _cog(change_codes(before, after, aoi), after, CHANGE_NODATA, tags)
 
 
-def to_map_png(raster: CategoricalRaster, aoi: AOI) -> tuple[bytes, list[list[float]]]:
+def to_map_png(
+    raster: CategoricalRaster, aoi: AOI, clear: tuple[int, ...] = ()
+) -> tuple[bytes, list[list[float]]]:
     """Web Mercator overlay plus its corner coordinates, clockwise from top left.
 
-    Nearest-neighbor resampling keeps class codes intact. For display only.
+    Nearest-neighbor resampling keeps class codes intact. Values in clear are
+    transparent. For display only.
     """
     height, width = raster.data.shape
     left, top = raster.transform.c, raster.transform.f
@@ -258,7 +292,7 @@ def to_map_png(raster: CategoricalRaster, aoi: AOI) -> tuple[bytes, list[list[fl
     )
     table = np.zeros((256, 4), np.uint8)
     for code, info in raster.legend.items():
-        table[code] = (*_rgb(info.color), 255)
+        table[code] = (*_rgb(info.color), 0 if code in clear else 255)
     rgba = np.moveaxis(table[warped], -1, 0)
     with warnings.catch_warnings(), MemoryFile() as memory:
         warnings.simplefilter("ignore", NotGeoreferencedWarning)

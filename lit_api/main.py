@@ -172,6 +172,26 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         png, corners = export.to_map_png(raster, profile.aoi)
         return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
 
+    def built_raster(profile: LandscapeProfile, layer: str, year: int | None = None) -> Any:
+        if getattr(profile, layer).result is None:
+            raise HTTPException(404, "This profile has no data for that layer.")
+        load = {"impervious": engine.impervious_raster, "built_type": engine.built_type_raster}
+        return load[layer](profile.aoi, year or profile.parameters.land_cover_year)
+
+    def built_png(profile_id: str, layer: str, year: int | None) -> Response:
+        profile = store.load(profile_id)
+        raster = built_raster(profile, layer, year)
+        png, corners = export.to_map_png(raster, profile.aoi, clear=(0,))
+        return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
+
+    @app.get("/api/profiles/{profile_id}/impervious.png")
+    def impervious_png(profile_id: str, year: int | None = None) -> Response:
+        return built_png(profile_id, "impervious", year)
+
+    @app.get("/api/profiles/{profile_id}/built-type.png")
+    def built_type_png(profile_id: str, year: int | None = None) -> Response:
+        return built_png(profile_id, "built_type", year)
+
     def change_rasters(profile: LandscapeProfile) -> Any:
         year = profile.parameters.compare_year
         if profile.land_cover_change.result is None or year is None:
@@ -203,10 +223,15 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         elif kind == "change-tif":
             content = export.to_change_geotiff(*change_rasters(profile), profile.aoi)
             media = "image/tiff"
+        elif kind in ("impervious-tif", "built-type-tif"):
+            layer = kind.removesuffix("-tif").replace("-", "_")
+            content = export.to_geotiff(built_raster(profile, layer), profile.aoi)
+            media = "image/tiff"
         else:
-            raise HTTPException(404, "Choose json, csv, geojson, html, tif or change-tif.")
+            choices = "json, csv, geojson, html, tif, change-tif, impervious-tif or built-type-tif"
+            raise HTTPException(404, f"Choose {choices}.")
         slug = re.sub(r"[^a-z0-9]+", "-", profile.aoi.name.lower()).strip("-") or "area"
-        suffix = "-change.tif" if kind == "change-tif" else f".{kind}"
+        suffix = f"-{kind[:-4]}.tif" if kind.endswith("-tif") else f".{kind}"
         disposition = "inline" if kind == "html" else "attachment"
         headers = {"Content-Disposition": f'{disposition}; filename="lit-{slug}{suffix}"'}
         return Response(content, media_type=media, headers=headers)

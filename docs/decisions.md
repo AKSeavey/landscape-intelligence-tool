@@ -35,3 +35,8 @@ All 41 annual maps of a 37,788 ha area download in about 5 seconds, four at a ti
 
 ## 12. Swipe and image export on one map (2026-12-24)
 The swipe divider limits drawing to each side of a single map, instead of keeping two maps in step. The saved image copies that same map, so it always matches the screen. The image is made in the browser and is not uploaded.
+
+## 13. Impervious surface and roads (2026-12-24)
+Impervious area is the sum of each pixel's percentage, not a count of built pixels, because most built pixels are only partly paved. The road split adds up those same percentages by pixel label, so the two parts equal the total. These series load after land cover to limit requests to the shared public service.
+
+Annual NLCD land cover confidence is left out. USGS says the scores are not the chance that a class is correct, and some downloaded values are above the documented maximum of 100.

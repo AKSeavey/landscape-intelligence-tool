@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react'
-import type { Ecology, Imagery, LandCover, LandCoverChange, Outcome, Profile, Scene, Source } from './api'
+import type { AnnualLayer, BuiltType, Ecology, Imagery, Impervious, LandCover, LandCoverChange, LandCoverSeries, Outcome, Profile, Scene, Source } from './api'
 import { area, day, percent, regionColor, signedArea } from './format'
 import { TimeChart } from './TimeChart'
 
@@ -96,6 +96,88 @@ function LandCoverTable({ result, acres }: { result: LandCover; acres: boolean }
 }
 
 const ACRES_PER_HECTARE = 2.471053814671653
+
+interface AnnualProps<T> {
+  result: T
+  year: number
+  onYear: (year: number) => void
+}
+
+function CoverOverTime({ result, year, onYear }: AnnualProps<LandCoverSeries>) {
+  const [detailed, setDetailed] = useState(false)
+  return (
+    <>
+      <TimeChart
+        years={result.years}
+        items={detailed ? result.classes : result.groups}
+        heading={detailed ? 'Class' : 'Broad group'}
+        label={`Share of each land cover ${detailed ? 'class' : 'group'}`}
+        year={year}
+        onYear={onYear}
+      />
+      <button type="button" className="link" onClick={() => setDetailed(!detailed)}>
+        Show {detailed ? 'broad groups' : 'detailed classes'}
+      </button>
+    </>
+  )
+}
+
+interface ImperviousProps extends AnnualProps<Impervious> {
+  acres: boolean
+}
+
+function ImperviousOverTime({ result, acres, year, onYear }: ImperviousProps) {
+  const { years, average_percent: average, surface_ha: surface } = result
+  const size = (i: number) =>
+    `${area(surface[i] * (acres ? ACRES_PER_HECTARE : 1))} ${acres ? 'acres' : 'ha'}`
+  return (
+    <TimeChart
+      years={years}
+      items={result.bands.slice(1)}
+      heading="Land by band"
+      label="Share of land in each impervious band"
+      fit
+      year={year}
+      onYear={onYear}
+      summary={(i) => (
+        <p>
+          In {years[i]}, pavement, roofs and other hard surfaces covered {size(i)}, or{' '}
+          <strong>{percent(average[i])}</strong> of this area.
+          {i > 0 && ` In ${years[0]} they covered ${size(0)}, or ${percent(average[0])}.`}
+        </p>
+      )}
+    />
+  )
+}
+
+interface BuiltTypeProps extends AnnualProps<BuiltType> {
+  acres: boolean
+}
+
+function BuiltTypeOverTime({ result, acres, year, onYear }: BuiltTypeProps) {
+  const size = (hectares: number) =>
+    `${area(hectares * (acres ? ACRES_PER_HECTARE : 1))} ${acres ? 'acres' : 'ha'}`
+  const [roads, other] = result.types
+  return (
+    <TimeChart
+      years={result.years}
+      items={result.types}
+      heading="Share of the area"
+      label="Share of the area covered by roads and by other built surfaces"
+      fit
+      year={year}
+      onYear={onYear}
+      summary={(i) => (
+        <p>
+          In {result.years[i]}, pixels labeled road held {size(roads.area_ha[i])} of hard surface.
+          Other built pixels, such as buildings and parking, held {size(other.area_ha[i])}.
+          {i > 0 &&
+            ` In ${result.years[0]} it was ${size(roads.area_ha[0])} and ${size(other.area_ha[0])}.`}
+        </p>
+      )}
+    />
+  )
+}
 
 interface ChangeProps {
   result: LandCoverChange
@@ -283,6 +365,8 @@ const EXPORTS = [
   ['geojson', 'Boundaries (GeoJSON)'],
   ['tif', 'Land cover (GeoTIFF)'],
   ['change-tif', 'Land cover change (GeoTIFF)'],
+  ['impervious-tif', 'Impervious surface (GeoTIFF)'],
+  ['built-type-tif', 'Roads and other built surfaces (GeoTIFF)'],
 ] as const
 
 interface Props {
@@ -291,7 +375,7 @@ interface Props {
   onScene: (scene: Scene | null) => void
   onShowChange: () => void
   year: number | null
-  onYear: (year: number) => void
+  onYear: (year: number, layer: AnnualLayer) => void
 }
 
 export function ProfilePanel(props: Props) {
@@ -300,7 +384,9 @@ export function ProfilePanel(props: Props) {
   const cover = profile.land_cover.result
   const change = profile.land_cover_change.result
   const series = profile.land_cover_series.result
-  const available = { tif: cover, 'change-tif': change }
+  const available = { tif: cover, 'change-tif': change, 'impervious-tif': profile.impervious.result,
+    'built-type-tif': profile.built_type.result,
+  }
   return (
     <>
       <Module title={cover ? `Land cover in ${cover.year}` : 'Land cover'} outcome={profile.land_cover}>
@@ -322,7 +408,11 @@ export function ProfilePanel(props: Props) {
         outcome={profile.land_cover_series}
       >
         {(result) => (
-          <TimeChart result={result} year={year ?? result.years.at(-1)!} onYear={onYear} />
+          <CoverOverTime
+            result={result}
+            year={year ?? result.years.at(-1)!}
+            onYear={(next) => onYear(next, 'land_cover')}
+          />
         )}
       </Module>
       <Module
@@ -334,6 +424,26 @@ export function ProfilePanel(props: Props) {
         outcome={profile.land_cover_change}
       >
         {(result) => <Change result={result} acres={acres} onShowMap={onShowChange} />}
+      </Module>
+      <Module title="Impervious surface" outcome={profile.impervious}>
+        {(result) => (
+          <ImperviousOverTime
+            result={result}
+            acres={acres}
+            year={year ?? result.years.at(-1)!}
+            onYear={(next) => onYear(next, 'impervious')}
+          />
+        )}
+      </Module>
+      <Module title="Roads and other built surfaces" outcome={profile.built_type}>
+        {(result) => (
+          <BuiltTypeOverTime
+            result={result}
+            acres={acres}
+            year={year ?? result.years.at(-1)!}
+            onYear={(next) => onYear(next, 'built_type')}
+          />
+        )}
       </Module>
       <Module title="Biomes and ecoregions" outcome={profile.biomes}>
         {(result) => <Regions result={result} />}
