@@ -42,7 +42,7 @@ export function TimeChart(props: Props) {
   return (
     <>
       {summary?.(index)}
-      {fit && <p className="hint">The top of the graph is {limit}% of the area.</p>}
+      {fit && <p className="hint">The top of the graph is {limit}% of the mapped area.</p>}
       <svg
         className="time-chart"
         viewBox="0 0 100 100"

@@ -71,16 +71,16 @@
 {% endfor %}</tbody></table></div>
 {% elif key == "impervious" %}
 {% set r = m.result %}
-<p>Impervious surface covered {{ "{:,.0f}".format(r.surface_ha[-1]) }} ha in {{ r.years[-1] }}, or {{ "%.1f"|format(r.average_percent[-1]) }}% of the area{% if r.years|length > 1 %}, compared with {{ "{:,.0f}".format(r.surface_ha[0]) }} ha ({{ "%.1f"|format(r.average_percent[0]) }}%) in {{ r.years[0] }}{% endif %}. The graph shows how much land falls in each band.</p>
-{{ graph(charts[key], r.years, 'Share of land in each impervious band') }}
-<div class="scroll"><table><thead><tr><th>Share of the area</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
+<p>Impervious surface covered {{ "{:,.0f}".format(r.surface_ha[-1]) }} ha in {{ r.years[-1] }}, or {{ "%.1f"|format(r.average_percent[-1]) }}% of the mapped area{% if r.years|length > 1 %}, compared with {{ "{:,.0f}".format(r.surface_ha[0]) }} ha ({{ "%.1f"|format(r.average_percent[0]) }}%) in {{ r.years[0] }}{% endif %}. The graph shows how much land falls in each band.</p>
+{{ graph(charts[key], r.years, 'Share of mapped land in each impervious band') }}
+<div class="scroll"><table><thead><tr><th>Share of the mapped area</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
 <tr><td><strong>Average impervious cover</strong></td>{% for _, _, i in charts[key].ticks %}<td class="n"><strong>{{ "%.1f"|format(r.average_percent[i]) }}%</strong></td>{% endfor %}</tr>
 {% for g in r.bands %}<tr><td><span class="swatch" style="background:{{ g.color }}"></span>{{ g.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "<0.1" if 0 < g.percent[i] < 0.05 else "%.1f"|format(g.percent[i]) }}%</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
 {% elif key == "built_type" %}
 {% set r = m.result %}
 <p>Impervious surface held by 30 m pixels labeled road, and by other built pixels such as buildings and parking. A road pixel can also include driveways or roofs, so the split is approximate.</p>
-{{ graph(charts[key], r.years, 'Share of the area covered by roads and by other built surfaces') }}
+{{ graph(charts[key], r.years, 'Share of the mapped area covered by roads and by other built surfaces') }}
 <div class="scroll"><table><thead><tr><th>Impervious surface (ha)</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
 {% for t in r.types %}<tr><td><span class="swatch" style="background:{{ t.color }}"></span>{{ t.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "{:,.0f}".format(t.area_ha[i]) }}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>

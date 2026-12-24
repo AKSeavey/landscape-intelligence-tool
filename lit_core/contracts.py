@@ -132,7 +132,7 @@ class ImperviousResult(Contract):
     """Lists line up with years."""
 
     years: list[int]
-    average_percent: list[float] = Field(description="Average impervious cover of the area")
+    average_percent: list[float] = Field(description="Average impervious cover of the mapped area")
     surface_ha: list[float] = Field(description="Area of the impervious surface itself")
     bands: list[SeriesItem] = Field(description="Land grouped by how impervious it is")
     method: str
@@ -143,7 +143,9 @@ class BuiltTypeResult(Contract):
     """Impervious surface split into roads and everything else. Lists line up with years."""
 
     years: list[int]
-    types: list[SeriesItem] = Field(description="Impervious area, with its share of the whole AOI")
+    types: list[SeriesItem] = Field(
+        description="Impervious area, with its share of the mapped area"
+    )
     method: str
     warnings: list[str] = []
 

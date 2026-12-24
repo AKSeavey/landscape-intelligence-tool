@@ -104,7 +104,7 @@ def analyze_built_type(
         method=(
             "USGS labels each developed pixel as road or other built surface. LIT adds up the "
             "impervious part of the pixels with each label, so the two areas together equal the "
-            "impervious area. Shares are of the whole area, over pixels with data in that year."
+            "impervious area. Shares are of the mapped area, meaning pixels with data in that year."
         ),
         warnings=_warnings(totals),
     )

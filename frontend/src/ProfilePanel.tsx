@@ -134,15 +134,15 @@ function ImperviousOverTime({ result, acres, year, onYear }: ImperviousProps) {
     <TimeChart
       years={years}
       items={result.bands.slice(1)}
-      heading="Land by band"
-      label="Share of land in each impervious band"
+      heading="Share of the mapped area"
+      label="Share of mapped land in each impervious band"
       fit
       year={year}
       onYear={onYear}
       summary={(i) => (
         <p>
           In {years[i]}, pavement, roofs and other hard surfaces covered {size(i)}, or{' '}
-          <strong>{percent(average[i])}</strong> of this area.
+          <strong>{percent(average[i])}</strong> of the mapped area.
           {i > 0 && ` In ${years[0]} they covered ${size(0)}, or ${percent(average[0])}.`}
         </p>
       )}
@@ -162,8 +162,8 @@ function BuiltTypeOverTime({ result, acres, year, onYear }: BuiltTypeProps) {
     <TimeChart
       years={result.years}
       items={result.types}
-      heading="Share of the area"
-      label="Share of the area covered by roads and by other built surfaces"
+      heading="Share of the mapped area"
+      label="Share of the mapped area covered by roads and by other built surfaces"
       fit
       year={year}
       onYear={onYear}
