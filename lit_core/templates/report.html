@@ -16,6 +16,7 @@
   .muted { color: #55605a; font-size: .92rem; }
   .bar { display: flex; height: 1.5rem; margin: .75rem 0 1rem; }
   .scroll { overflow-x: auto; }
+  .chart { width: 100%; height: auto; margin: .5rem 0; font-size: 13px; fill: #55605a; }
   a { color: #1a5a86; overflow-wrap: anywhere; }
   @media print { body { padding: 0; } h2 { break-after: avoid; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
@@ -52,6 +53,19 @@
 {% endfor %}</tbody></table></div>
 {% endif %}
 {% endfor %}
+{% elif key == "land_cover_series" %}
+{% set r = m.result %}
+{% if r.years|length > 1 %}
+<svg class="chart" viewBox="-40 -8 {{ chart.width + 80 }} {{ chart.height + 40 }}" role="img" aria-label="Share of each broad land cover group from {{ r.years[0] }} to {{ r.years[-1] }}">
+{% for s in chart.shapes %}<polygon points="{{ s.points }}" fill="{{ s.color }}" stroke="#fff" stroke-width=".75"><title>{{ s.name }}</title></polygon>
+{% endfor %}
+{% for level in (0, 50, 100) %}<text x="-6" y="{{ chart.height * (1 - level / 100) + 4 }}" text-anchor="end">{{ level }}%</text>{% endfor %}
+{% for year, x, _ in chart.ticks %}<text x="{{ x }}" y="{{ chart.height + 22 }}" text-anchor="middle">{{ year }}</text>{% endfor %}
+</svg>
+{% endif %}
+<div class="scroll"><table><thead><tr><th>Broad group</th>{% for year, _, _ in chart.ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
+{% for g in r.groups %}<tr><td><span class="swatch" style="background:{{ g.color }}"></span>{{ g.name }}</td>{% for _, _, i in chart.ticks %}<td class="n">{{ "<0.1" if 0 < g.percent[i] < 0.05 else "%.1f"|format(g.percent[i]) }}%</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>
 <div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>

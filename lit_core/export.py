@@ -17,11 +17,12 @@ from rasterio.warp import Resampling, calculate_default_transform, reproject, tr
 
 from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
-from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome
+from lit_core.contracts import AOI, LandCoverSeriesResult, LandscapeProfile, ModuleOutcome
 from lit_core.providers.base import CategoricalRaster
 
 MODULES = {
     "land_cover": "Land cover",
+    "land_cover_series": "Land cover over time",
     "land_cover_change": "Land cover change",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
@@ -50,14 +51,17 @@ def to_csv(profile: LandscapeProfile) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     header = ["module", "category", "code", "name", "value", "unit", "source_id", "source_vintage"]
+    header.append("year")
     writer.writerow(header)
 
-    def row(module: str, category: str, code: Any, name: str, value: Any, unit: str) -> None:
+    def row(
+        module: str, category: str, code: Any, name: str, value: Any, unit: str, year: Any = ""
+    ) -> None:
         outcome = getattr(profile, module) if module in MODULES else None
         source = outcome.sources[0] if outcome and outcome.sources else None
         cells = [module, category, code, name, value, unit]
         cells += [source.id, source.vintage] if source else ["", ""]
-        writer.writerow([_cell(c) for c in cells])
+        writer.writerow([_cell(c) for c in [*cells, year]])
 
     row("aoi", "area", "", profile.aoi.name, round(profile.aoi.area_ha, 2), "ha")
     row("aoi", "area", "", profile.aoi.name, round(profile.aoi.area_acres, 2), "acres")
@@ -78,6 +82,12 @@ def to_csv(profile: LandscapeProfile) -> str:
                 category = f"{prefix}_transition"
                 row("land_cover_change", category, code, name, round(t.area_ha, 2), "ha")
                 row("land_cover_change", category, code, name, round(t.percent, 2), "percent")
+    if series := profile.land_cover_series.result:
+        for prefix, items in (("group", series.groups), ("class", series.classes)):
+            for s in items:
+                for year, hectares, share in zip(series.years, s.area_ha, s.percent, strict=True):
+                    row("land_cover_series", prefix, "", s.name, round(hectares, 2), "ha", year)
+                    row("land_cover_series", prefix, "", s.name, round(share, 2), "percent", year)
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -120,11 +130,44 @@ def to_geojson(profile: LandscapeProfile) -> str:
     return json.dumps({"type": "FeatureCollection", "features": features})
 
 
+CHART_WIDTH, CHART_HEIGHT = 800, 280
+
+
+def _chart(series: LandCoverSeriesResult) -> dict[str, Any]:
+    """Stacked area shapes for the report, with the largest group at the bottom."""
+    first, last = series.years[0], series.years[-1]
+    span = max(1, last - first)
+
+    def x(year: int) -> float:
+        return round((year - first) / span * CHART_WIDTH, 1)
+
+    base = np.zeros(len(series.years))
+    shapes = []
+    for item in series.groups:
+        top = base + np.array(item.percent)
+        edge = [*zip(series.years, top, strict=True)]
+        edge += reversed([*zip(series.years, base, strict=True)])
+        points = " ".join(f"{x(y)},{CHART_HEIGHT * (1 - p / 100):.1f}" for y, p in edge)
+        shapes.append({"points": points, "color": item.color, "name": item.name})
+        base = top
+    ticks = sorted({first, last, *(y for y in series.years if y % 10 == 0)})
+    ticks = [y for y in ticks if y in (first, last) or (y - first > 3 and last - y > 3)]
+    return {
+        "width": CHART_WIDTH,
+        "height": CHART_HEIGHT,
+        "shapes": shapes,
+        "ticks": [(year, x(year), series.years.index(year)) for year in ticks],
+    }
+
+
 def to_html(profile: LandscapeProfile) -> str:
     env = Environment(
         loader=PackageLoader("lit_core"), autoescape=select_autoescape(), trim_blocks=True
     )
-    return env.get_template("report.html").render(p=profile, modules=outcomes(profile))
+    series = profile.land_cover_series.result
+    return env.get_template("report.html").render(
+        p=profile, modules=outcomes(profile), chart=_chart(series) if series else None
+    )
 
 
 def _clip(raster: CategoricalRaster, aoi: AOI) -> np.ndarray:

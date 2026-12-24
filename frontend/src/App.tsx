@@ -1,11 +1,14 @@
 import type { Geometry } from 'geojson'
+import type { Map as MapLibre } from 'maplibre-gl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type AOI,
   createProfile,
   type DemoArea,
+  forgetMapImages,
   getDemoAreas,
   getYears,
+  landCoverPath,
   type Profile,
   type ProfileOptions,
   type Scene,
@@ -13,7 +16,9 @@ import {
   validateArea,
 } from './api'
 import { AreaForm } from './AreaForm'
-import { area } from './format'
+import { area, regionColor } from './format'
+import { type ImageDetails, saveMapImage } from './mapImage'
+import { type Compare, CropOverlay, type Rect, SaveMenu, SwipeBar, TimeControls } from './MapTools'
 import { type DrawMode, type Layer, MapView } from './MapView'
 import { ProfilePanel } from './ProfilePanel'
 
@@ -27,6 +32,29 @@ const LAYERS: [Layer, string][] = [
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
 ]
+
+function legendFor(profile: Profile, layer: Layer, years: number[]): ImageDetails['legend'] {
+  const cover = profile.land_cover.result
+  const change = profile.land_cover_change.result
+  const series = profile.land_cover_series.result
+  if (layer === 'land_cover' && cover) {
+    const inSeries = series && years.every((year) => series.years.includes(year))
+    const classes = inSeries
+      ? series.classes.filter((c) => years.some((y) => c.area_ha[series.years.indexOf(y)] > 0))
+      : cover.classes
+    return classes.map((c) => ({ color: c.color, label: c.name }))
+  }
+  if (layer === 'land_cover_change' && change) {
+    return change.classes.items
+      .filter((c) => c.gain_ha > 0)
+      .map((c) => ({ color: c.color!, label: `Changed to ${c.name}` }))
+  }
+  if (layer === 'biomes' || layer === 'ecoregions') {
+    const regions = profile[layer].result?.regions ?? []
+    return regions.map((r, i) => ({ color: regionColor(i), label: r.name }))
+  }
+  return []
+}
 
 export function App() {
   const [demoAreas, setDemoAreas] = useState<DemoArea[]>([])
@@ -47,6 +75,13 @@ export function App() {
   const [satellite, setSatellite] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [map, setMap] = useState<MapLibre | null>(null)
+  const [mapYear, setMapYear] = useState<number | null>(null)
+  const [compare, setCompare] = useState<Compare | null>(null)
+  const [position, setPosition] = useState(0.5)
+  const [shown, setShown] = useState<Record<string, string>>({})
+  const [cropping, setCropping] = useState(false)
+  const [saving, setSaving] = useState(false)
   const running = useRef<AbortController | null>(null)
   const mapPane = useRef<HTMLElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -61,8 +96,12 @@ export function App() {
     setAoi(null)
     setProfile(null)
     setScene(null)
+    setMapYear(null)
+    setCompare(null)
+    setCropping(false)
     setBusy(false)
     setError('')
+    forgetMapImages()
   }, [])
 
   const accept = useCallback(
@@ -99,11 +138,88 @@ export function App() {
     setScene(null)
     try {
       const result = await createProfile(target, options, controller.signal)
-      if (!controller.signal.aborted) setProfile(result)
+      if (controller.signal.aborted) return
+      forgetMapImages()
+      setMapYear(null)
+      setCompare(null)
+      setProfile(result)
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message)
     } finally {
       if (running.current === controller) setBusy(false)
+    }
+  }
+
+  const cover = profile?.land_cover.result
+  const change = profile?.land_cover_change.result
+  const timeline = profile?.land_cover_series.result?.years ?? []
+  const year = mapYear ?? cover?.year ?? null
+  const timed = layer === 'land_cover' && year !== null && timeline.length > 1
+  const swipe = timed ? compare : null
+
+  const showYear = useCallback((next: number) => {
+    setMapYear(next)
+    setCompare(null)
+    setLayer('land_cover')
+  }, [])
+  const onShown = useCallback(
+    (id: string, path: string) => setShown((current) => ({ ...current, [id]: path })),
+    [],
+  )
+  const isShown = (id: string, wanted: number) =>
+    shown[id] === landCoverPath(profile!.id, wanted)
+  const yearsShown =
+    !timed ||
+    (isShown('land-cover', swipe?.left ?? year) &&
+      (!swipe || isShown('land-cover-right', swipe.right)))
+  const cancelCrop = useCallback(() => setCropping(false), [])
+
+  async function saveImage(rect: Rect | null) {
+    if (!map) return
+    setCropping(false)
+    setSaving(true)
+    setError('')
+    const visible = profile && layer !== 'none' ? layer : null
+    const divider = position * map.getCanvas().clientWidth
+    const right = rect ? rect.x + rect.width : Infinity
+    const shownYears = !swipe
+      ? [year!]
+      : right <= divider
+        ? [swipe.left]
+        : rect && rect.x >= divider
+          ? [swipe.right]
+          : [swipe.left, swipe.right]
+    const when = {
+      land_cover:
+        shownYears.length > 1
+          ? `, ${shownYears[0]} (left) and ${shownYears[1]} (right)`
+          : `, ${shownYears[0]}`,
+      land_cover_change: change ? `, ${change.start_year} to ${change.end_year}` : '',
+      biomes: '',
+      ecoregions: '',
+      none: '',
+    }[layer]
+    const label = LAYERS.find(([id]) => id === layer)![1]
+    const sources = visible && profile ? profile[visible].sources.map((s) => s.attribution) : []
+    const base = 'OpenFreeMap, OpenMapTiles, data from OpenStreetMap'
+    try {
+      await saveMapImage(map, rect, {
+        title: aoi?.name ?? 'Landscape Intelligence Tool',
+        lines: [
+          ...(visible ? [`${label}${when}. Overlay opacity ${Math.round(opacity * 100)}%.`] : []),
+          ...(satellite ? ['Background: aerial photo.'] : []),
+        ],
+        legend: visible
+          ? legendFor(profile!, visible, shownYears)
+          : [],
+        credits: `Sources: ${[...sources, satellite ? 'Imagery: USGS The National Map' : base].join('; ')}. Made with the Landscape Intelligence Tool on ${isoDay(0)}. Not a professional environmental assessment.`,
+        compare: swipe,
+        position,
+      })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -122,28 +238,34 @@ export function App() {
   return (
     <div className="app">
       <main ref={mapPane} className="map-pane">
-        <MapView
-          aoi={aoi}
-          profile={profile}
-          drawMode={drawMode}
-          onDrawn={onDrawn}
-          layer={layer}
-          opacity={opacity}
-          satellite={satellite}
-          footprint={scene?.footprint ?? null}
-          onError={setError}
-        />
-        <div className="map-controls">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={satellite}
-              onChange={(e) => setSatellite(e.target.checked)}
-            />
-            Aerial photo
-          </label>
-          {profile && (
-            <>
+        <div className="map-area">
+          <MapView
+            aoi={aoi}
+            profile={profile}
+            drawMode={drawMode}
+            onDrawn={onDrawn}
+            layer={layer}
+            opacity={opacity}
+            satellite={satellite}
+            footprint={scene?.footprint ?? null}
+            year={year}
+            compare={swipe}
+            position={position}
+            onShown={onShown}
+            onReady={setMap}
+            onError={setError}
+          />
+          {swipe && <SwipeBar compare={swipe} position={position} onPosition={setPosition} />}
+          <div className="map-controls">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={satellite}
+                onChange={(e) => setSatellite(e.target.checked)}
+              />
+              Aerial photo
+            </label>
+            {profile && (
               <select
                 aria-label="Map layer"
                 value={layer}
@@ -151,19 +273,43 @@ export function App() {
               >
                 {LAYERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
+            )}
+            {map && (
+              <SaveMenu
+                saving={saving}
+                ready={yearsShown}
+                onView={() => void saveImage(null)}
+                onRectangle={() => setCropping(true)}
+              />
+            )}
+          </div>
+          {cropping && <CropOverlay onCrop={(r) => void saveImage(r)} onCancel={cancelCrop} />}
+        </div>
+        {profile && layer !== 'none' && (
+          <div className="overlay-bar">
+            {timed && (
+              <TimeControls
+                years={timeline}
+                year={year}
+                shown={yearsShown}
+                compare={swipe}
+                onYear={showYear}
+                onCompare={setCompare}
+              />
+            )}
+            <label className="opacity">
+              Opacity
               <input
                 type="range"
-                aria-label="Layer opacity"
-                min="0.1"
-                max="1"
-                step="0.05"
-                value={opacity}
-                disabled={layer === 'none'}
-                onChange={(e) => setOpacity(Number(e.target.value))}
+                min="0"
+                max="100"
+                value={Math.round(opacity * 100)}
+                onChange={(e) => setOpacity(Number(e.target.value) / 100)}
               />
-            </>
-          )}
-        </div>
+              <output>{Math.round(opacity * 100)}%</output>
+            </label>
+          </div>
+        )}
       </main>
       <aside ref={panel} className="panel">
         <header>
@@ -265,6 +411,8 @@ export function App() {
             profile={profile}
             scene={scene?.id ?? null}
             onScene={setScene}
+            year={year}
+            onYear={showYear}
             onShowChange={() => {
               setLayer('land_cover_change')
               mapPane.current?.scrollIntoView({ block: 'nearest' })

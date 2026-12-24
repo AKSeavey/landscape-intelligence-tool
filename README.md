@@ -9,6 +9,9 @@ LIT runs on your own computer. It needs no account, API key, paid service or lan
 - Choose an area by drawing, uploading GeoJSON or KML, entering coordinates, or picking an example near Albuquerque, New Mexico.
 - Map and measure Annual NLCD land cover (30 m) for any year from 1985.
 - Compare any two of those years: net change, conversions and a change map.
+- Play land cover from 1985 to today with a time slider, swipe between two years, and graph the trend.
+- Fade any overlay from 0 to 100% over an aerial photo.
+- Save the map as an image with its legend, scale, north arrow and sources, from the current view or a dragged rectangle.
 - Measure overlap with RESOLVE 2017 biomes and EPA Level III and IV ecoregions.
 - Find Sentinel-2 and Landsat scenes by date and cloud cover.
 - Export JSON, CSV, GeoJSON, GeoTIFF and an HTML report.

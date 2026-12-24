@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react'
 import type { Ecology, Imagery, LandCover, LandCoverChange, Outcome, Profile, Scene, Source } from './api'
 import { area, day, percent, regionColor, signedArea } from './format'
+import { TimeChart } from './TimeChart'
 
 function Sources({ sources, method }: { sources: Source[]; method: string }) {
   return (
@@ -289,12 +290,16 @@ interface Props {
   scene: string | null
   onScene: (scene: Scene | null) => void
   onShowChange: () => void
+  year: number | null
+  onYear: (year: number) => void
 }
 
-export function ProfilePanel({ profile, scene, onScene, onShowChange }: Props) {
+export function ProfilePanel(props: Props) {
+  const { profile, scene, onScene, onShowChange, year, onYear } = props
   const [acres, setAcres] = useState(false)
   const cover = profile.land_cover.result
   const change = profile.land_cover_change.result
+  const series = profile.land_cover_series.result
   const available = { tif: cover, 'change-tif': change }
   return (
     <>
@@ -306,6 +311,18 @@ export function ProfilePanel({ profile, scene, onScene, onShowChange }: Props) {
               Show {acres ? 'hectares' : 'acres'}
             </button>
           </>
+        )}
+      </Module>
+      <Module
+        title={
+          series
+            ? `Land cover over time, ${series.years[0]} to ${series.years.at(-1)}`
+            : 'Land cover over time'
+        }
+        outcome={profile.land_cover_series}
+      >
+        {(result) => (
+          <TimeChart result={result} year={year ?? result.years.at(-1)!} onYear={onYear} />
         )}
       </Module>
       <Module

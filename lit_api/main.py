@@ -166,9 +166,10 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         return engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
 
     @app.get("/api/profiles/{profile_id}/land-cover.png")
-    def land_cover_png(profile_id: str) -> Response:
+    def land_cover_png(profile_id: str, year: int | None = None) -> Response:
         profile = store.load(profile_id)
-        png, corners = export.to_map_png(raster_for(profile), profile.aoi)
+        raster = engine.land_cover_raster(profile.aoi, year) if year else raster_for(profile)
+        png, corners = export.to_map_png(raster, profile.aoi)
         return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
 
     def change_rasters(profile: LandscapeProfile) -> Any:

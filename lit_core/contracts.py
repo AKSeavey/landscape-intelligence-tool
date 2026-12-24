@@ -110,6 +110,24 @@ class LandCoverChangeResult(Contract):
     warnings: list[str] = []
 
 
+class SeriesItem(Contract):
+    """One class or broad group. Lists line up with the years of the series."""
+
+    name: str
+    color: str
+    area_ha: list[float]
+    percent: list[float]
+
+
+class LandCoverSeriesResult(Contract):
+    classification_system: str
+    years: list[int]
+    groups: list[SeriesItem]
+    classes: list[SeriesItem]
+    method: str
+    warnings: list[str] = []
+
+
 class EcoregionOverlap(Contract):
     system: Literal["RESOLVE 2017", "EPA Level IV"]
     code: str
@@ -201,6 +219,7 @@ class LandscapeProfile(Contract):
     parameters: ResolvedParameters
     land_cover: ModuleOutcome[LandCoverResult]
     land_cover_change: ModuleOutcome[LandCoverChangeResult]
+    land_cover_series: ModuleOutcome[LandCoverSeriesResult]
     biomes: ModuleOutcome[EcologyResult]
     ecoregions: ModuleOutcome[EcologyResult]
     sentinel2: ModuleOutcome[ImageryResult]

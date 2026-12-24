@@ -24,6 +24,9 @@ def test_profile_round_trip_and_exports(api):
     assert corners[0][0] <= -106.65 and corners[0][1] >= 35.20
 
     assert api.get(f"{base}/land-cover-change.png").content.startswith(b"\x89PNG")
+    earlier = api.get(f"{base}/land-cover.png", params={"year": 1985})
+    assert earlier.content.startswith(b"\x89PNG") and earlier.headers["x-corners"]
+    assert api.get(f"{base}/land-cover.png", params={"year": 1900}).status_code == 422
     for kind in ("json", "csv", "geojson", "html", "tif", "change-tif"):
         response = api.get(f"{base}/export/{kind}")
         assert response.status_code == 200 and response.content

@@ -1,5 +1,6 @@
 import type { FeatureCollection, Geometry } from 'geojson'
 import {
+  type CustomLayerInterface,
   type GeoJSONSource,
   type ImageSource,
   Map as MapLibre,
@@ -11,8 +12,9 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
-import { type AOI, getMapImage, type Profile } from './api'
+import { type AOI, getMapImage, landCoverPath, type Profile } from './api'
 import { regionColor } from './format'
+import type { Compare } from './MapTools'
 
 setWorkerUrl(workerUrl)
 
@@ -22,6 +24,7 @@ export type Layer = 'land_cover' | 'land_cover_change' | 'biomes' | 'ecoregions'
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const SATELLITE =
   'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'
+const SETTLE_MS = 80
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 const collection = (geometry?: Geometry | null): FeatureCollection =>
@@ -38,10 +41,80 @@ interface Props {
   opacity: number
   satellite: boolean
   footprint: Geometry | null
+  year: number | null
+  compare: Compare | null
+  position: number
+  onShown: (layer: string, path: string) => void
+  onReady: (map: MapLibre | null) => void
   onError: (message: string) => void
 }
 
-function addLayers(map: MapLibre) {
+/** Limits the layers after it to one side of the swipe divider, or to the whole map. */
+function clipLayer(id: string, bounds: () => [number, number] | null): CustomLayerInterface {
+  return {
+    id,
+    type: 'custom',
+    render(gl) {
+      const range = bounds()
+      if (!range) return gl.disable(gl.SCISSOR_TEST)
+      const { width, height } = gl.canvas
+      const left = Math.round(range[0] * width)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(left, 0, Math.round(range[1] * width) - left, height)
+    },
+  }
+}
+
+/** Shows one image, replacing the last one only after the next has loaded. */
+function useImageLayer(
+  map: MapLibre | null,
+  id: string,
+  before: string,
+  path: string | null,
+  callbacks: { current: Props },
+) {
+  const [loads, setLoads] = useState(0)
+  useEffect(() => {
+    if (!map) return
+    if (!path) {
+      if (map.getLayer(id)) map.removeLayer(id)
+      if (map.getSource(id)) map.removeSource(id)
+      return
+    }
+    let active = true
+    const show = () => getMapImage(path).then(
+      ({ url, corners }) => {
+        if (!active) return
+        const source = map.getSource<ImageSource>(id)
+        if (source) source.updateImage({ url, coordinates: corners })
+        else {
+          map.addSource(id, { type: 'image', url, coordinates: corners })
+          map.addLayer(
+            {
+              id,
+              type: 'raster',
+              source: id,
+              paint: { 'raster-resampling': 'nearest', 'raster-fade-duration': 0 },
+            },
+            before,
+          )
+        }
+        setLoads((n) => n + 1)
+        callbacks.current.onShown(id, path)
+      },
+      (error: Error) => active && callbacks.current.onError(error.message),
+    )
+    // Skip years that a fast slider drag only passes over.
+    const timer = setTimeout(show, map.getSource(id) ? SETTLE_MS : 0)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [map, id, before, path, callbacks])
+  return loads
+}
+
+function addLayers(map: MapLibre, props: { current: Props }) {
   map.addSource('satellite', {
     type: 'raster',
     tiles: [SATELLITE],
@@ -58,6 +131,14 @@ function addLayers(map: MapLibre) {
     source: 'satellite',
     layout: { visibility: 'none' },
   })
+  const split = (left: boolean) => () => {
+    const { compare, position } = props.current
+    if (!compare) return null
+    return (left ? [0, position] : [position, 1]) as [number, number]
+  }
+  map.addLayer(clipLayer('clip-left', split(true)))
+  map.addLayer(clipLayer('clip-right', split(false)))
+  map.addLayer(clipLayer('clip-end', () => null))
   map.addLayer({
     id: 'regions-fill',
     type: 'fill',
@@ -92,11 +173,11 @@ function addLayers(map: MapLibre) {
 
 export function MapView(props: Props) {
   const { aoi, profile, drawMode, layer, opacity, satellite, footprint } = props
+  const { year, compare, position } = props
   const container = useRef<HTMLDivElement>(null)
   const draw = useRef<TerraDraw | null>(null)
   const callbacks = useRef(props)
   const [map, setMap] = useState<MapLibre | null>(null)
-  const [image, setImage] = useState<string | null>(null)
 
   useEffect(() => {
     callbacks.current = props
@@ -110,13 +191,15 @@ export function MapView(props: Props) {
       zoom: 9,
       dragRotate: false,
       pitchWithRotate: false,
+      maxPitch: 0,
       attributionControl: { compact: true },
     })
     instance.touchZoomRotate.disableRotation()
+    instance.keyboard.disableRotation()
     instance.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     instance.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
     instance.once('load', () => {
-      addLayers(instance)
+      addLayers(instance, callbacks)
       const styles = {
         fillColor: '#1a5a86',
         fillOpacity: 0.15,
@@ -139,10 +222,12 @@ export function MapView(props: Props) {
       })
       draw.current = terra
       setMap(instance)
+      callbacks.current.onReady(instance)
     })
     return () => {
       draw.current = null
       setMap(null)
+      callbacks.current.onReady(null)
       instance.remove()
     }
   }, [])
@@ -172,41 +257,19 @@ export function MapView(props: Props) {
     map?.setLayoutProperty('satellite', 'visibility', satellite ? 'visible' : 'none')
   }, [map, satellite])
 
-  const rasterLayer = layer === 'land_cover' || layer === 'land_cover_change' ? layer : null
-  const imagePath =
-    profile && rasterLayer && profile[rasterLayer].result
-      ? `${profile.id}/${rasterLayer.replaceAll('_', '-')}.png`
-      : null
+  let path: string | null = null
+  if (profile && layer === 'land_cover' && profile.land_cover.result && year) {
+    path = landCoverPath(profile.id, compare?.left ?? year)
+  } else if (profile && layer === 'land_cover_change' && profile.land_cover_change.result) {
+    path = `${profile.id}/land-cover-change.png`
+  }
+  const rightPath = path && profile && compare ? landCoverPath(profile.id, compare.right) : null
+  const loads = useImageLayer(map, 'land-cover', 'clip-right', path, callbacks)
+  const rightLoads = useImageLayer(map, 'land-cover-right', 'clip-end', rightPath, callbacks)
+
   useEffect(() => {
-    if (!map || !imagePath) return
-    let active = true
-    let objectUrl: string | null = null
-    getMapImage(imagePath)
-      .then(({ url, corners }) => {
-        if (!active) return URL.revokeObjectURL(url)
-        objectUrl = url
-        map.addSource('land-cover', { type: 'image', url, coordinates: corners })
-        map.addLayer(
-          {
-            id: 'land-cover',
-            type: 'raster',
-            source: 'land-cover',
-            paint: { 'raster-resampling': 'nearest', 'raster-fade-duration': 0 },
-          },
-          'regions-fill',
-        )
-        setImage(url)
-      })
-      .catch((error: Error) => active && callbacks.current.onError(error.message))
-    return () => {
-      active = false
-      setImage(null)
-      if (!objectUrl) return
-      URL.revokeObjectURL(objectUrl)
-      if (map.getLayer('land-cover')) map.removeLayer('land-cover')
-      if (map.getSource<ImageSource>('land-cover')) map.removeSource('land-cover')
-    }
-  }, [map, imagePath])
+    map?.triggerRepaint()
+  }, [map, compare, position])
 
   useEffect(() => {
     if (!map) return
@@ -220,10 +283,11 @@ export function MapView(props: Props) {
       })),
     })
     map.setPaintProperty('regions-fill', 'fill-opacity', opacity)
-    if (image && map.getLayer('land-cover')) {
-      map.setPaintProperty('land-cover', 'raster-opacity', opacity)
+    map.setPaintProperty('regions-line', 'line-opacity', opacity)
+    for (const id of ['land-cover', 'land-cover-right']) {
+      if (map.getLayer(id)) map.setPaintProperty(id, 'raster-opacity', opacity)
     }
-  }, [map, image, profile, layer, opacity])
+  }, [map, loads, rightLoads, profile, layer, opacity])
 
   return <div ref={container} className="map" aria-label="Map" role="application" />
 }
