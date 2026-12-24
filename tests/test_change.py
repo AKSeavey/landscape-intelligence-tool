@@ -115,6 +115,8 @@ def test_profile_reports_change_with_both_years(engine):
     source = profile.land_cover_change.sources[0]
     assert source.vintage == "1985 and 2025"
     assert len(source.request_urls) == 2
+    html = export.to_html(profile)
+    assert html.index("not as proof of change") < html.index("Broad groups")
     rows = list(csv.DictReader(io.StringIO(export.to_csv(profile))))
     change = [r for r in rows if r["module"] == "land_cover_change"]
     assert {"group_start", "group_net", "class_end"} <= {r["category"] for r in change}

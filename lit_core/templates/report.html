@@ -29,6 +29,7 @@
 
 {% for key, title, m in modules %}
 <h2>{{ title }}</h2>
+{% if m.result %}{% for w in m.result.warnings|default([]) %}<p><strong>{{ w }}</strong></p>{% endfor %}{% endif %}
 {% if m.status != "ok" %}<p>Not available. {{ m.message }}</p>
 {% elif key == "land_cover" %}
 <p>Observed land cover in {{ m.result.year }}.</p>
@@ -64,7 +65,6 @@
 {% endfor %}</tbody></table></div>
 {% endif %}
 {% if m.result %}
-{% for w in m.result.warnings|default([]) %}<p>{{ w }}</p>{% endfor %}
 <p class="muted">Method: {{ m.result.method }}</p>
 {% endif %}
 {% endfor %}
