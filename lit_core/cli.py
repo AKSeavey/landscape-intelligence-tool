@@ -1,0 +1,55 @@
+"""Command line entry point: `lit --demo middle-rio-grande --out output`."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from lit_core import export
+from lit_core.contracts import ProfileRequest
+from lit_core.demo import DEMO_AREAS
+from lit_core.errors import LITError
+from lit_core.geometry import parse_upload
+from lit_core.profile import LandscapeEngine
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="lit", description="Create a landscape profile.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--demo", choices=sorted(DEMO_AREAS))
+    source.add_argument("--aoi", type=Path, help="GeoJSON or KML file")
+    parser.add_argument("--year", type=int, help="land cover year, default latest")
+    parser.add_argument("--out", type=Path, default=Path("output"))
+    args = parser.parse_args()
+    try:
+        if args.demo:
+            area = DEMO_AREAS[args.demo]
+            geometry, name = area["geometry"], area["name"]
+        else:
+            geometry, name = parse_upload(args.aoi.name, args.aoi.read_bytes()), args.aoi.stem
+        engine = LandscapeEngine()
+        profile = engine.characterize(
+            ProfileRequest(geometry=geometry, name=name, land_cover_year=args.year)
+        )
+        args.out.mkdir(parents=True, exist_ok=True)
+        for suffix, render in {
+            "json": export.to_json,
+            "csv": export.to_csv,
+            "geojson": export.to_geojson,
+            "html": export.to_html,
+        }.items():
+            (args.out / f"profile.{suffix}").write_text(render(profile), encoding="utf-8")
+        (args.out / "land_cover.tif").unlink(missing_ok=True)
+        if profile.land_cover.result:
+            raster = engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
+            (args.out / "land_cover.tif").write_bytes(export.to_geotiff(raster, profile.aoi))
+    except (LITError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    summary = {key: outcome.status for key, _, outcome in export.outcomes(profile)}
+    print(json.dumps({"id": profile.id, "output": str(args.out), "modules": summary}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,48 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lit_api.main import create_app
+from tests.conftest import SQUARE
+
+
+@pytest.fixture
+def api(engine, tmp_path):
+    return TestClient(create_app(engine, tmp_path))
+
+
+def test_profile_round_trip_and_exports(api):
+    created = api.post("/api/profiles", json={"geometry": SQUARE, "name": "<b>Test</b>"})
+    assert created.status_code == 200
+    base = f"/api/profiles/{created.json()['id']}"
+    assert api.get(base).json() == created.json()
+
+    image = api.get(f"{base}/land-cover.png")
+    corners = json.loads(image.headers["x-corners"])
+    assert image.content.startswith(b"\x89PNG")
+    assert corners[0][0] <= -106.65 and corners[0][1] >= 35.20
+
+    for kind in ("json", "csv", "geojson", "html", "tif"):
+        response = api.get(f"{base}/export/{kind}")
+        assert response.status_code == 200 and response.content
+    assert "<b>Test" not in api.get(f"{base}/export/html").text
+    assert api.get(f"{base}/export/exe").status_code == 404
+
+
+def test_upload(api):
+    files = {"file": ("site.geojson", json.dumps(SQUARE))}
+    response = api.post("/api/aoi/upload", files=files)
+    assert response.status_code == 200 and response.json()["name"] == "site"
+    assert api.post("/api/aoi/upload", files={"file": ("a.txt", "x")}).status_code == 422
+
+
+def test_large_bodies_and_unknown_profiles_are_rejected(api):
+    assert api.post("/api/aoi", content=b"x" * (2 * 1024 * 1024 + 1)).status_code == 413
+    assert api.get("/api/profiles/0000000000000000").status_code == 404
+    assert api.get("/api/profiles/..%2Fsecret").status_code == 404
+
+
+def test_invalid_area_has_a_readable_message(api):
+    response = api.post("/api/aoi", json={"geometry": {"type": "Point", "coordinates": [0, 0]}})
+    assert response.status_code == 422 and isinstance(response.json()["detail"], str)

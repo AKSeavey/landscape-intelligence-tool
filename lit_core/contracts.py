@@ -1,0 +1,160 @@
+"""Input and output contracts shared by providers, analyses, the API and exports."""
+
+from datetime import date, datetime
+from typing import Any, Generic, Literal, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SCHEMA_VERSION = "1.0"
+T = TypeVar("T")
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AOI(Contract):
+    """A validated area of interest in EPSG:4326."""
+
+    name: str
+    geometry: dict[str, Any]
+    bbox: tuple[float, float, float, float]
+    centroid: tuple[float, float]
+    area_ha: float = Field(description="Geodesic area on the WGS 84 ellipsoid")
+    area_acres: float
+    warnings: list[str] = []
+
+
+class SourceRef(Contract):
+    """Where a result came from. Every module result carries at least one."""
+
+    id: str
+    title: str
+    publisher: str
+    version: str
+    vintage: str
+    resolution: str
+    landing_page: str
+    license: str
+    attribution: str
+    limitations: list[str]
+    request_urls: list[str] = []
+    accessed_at: datetime | None = None
+
+
+class LandCoverClass(Contract):
+    code: int
+    name: str
+    group: str
+    color: str
+    pixels: int
+    area_ha: float
+    area_acres: float
+    percent: float
+
+
+class LandCoverResult(Contract):
+    classification_system: str
+    year: int
+    classes: list[LandCoverClass]
+    pixel_size_m: float
+    valid_pixels: int
+    nodata_pixels: int
+    mapped_area_ha: float
+    coverage_percent: float
+    method: str
+    warnings: list[str] = []
+
+
+class EcoregionOverlap(Contract):
+    system: Literal["RESOLVE 2017", "EPA Level IV"]
+    code: str
+    name: str
+    hierarchy: dict[str, str]
+    area_ha: float
+    percent: float
+    geometry: dict[str, Any]
+
+
+class EcologyGroup(Contract):
+    """Total for a parent level, such as a biome holding several ecoregions."""
+
+    level: str
+    name: str
+    area_ha: float
+    percent: float
+
+
+class EcologyResult(Contract):
+    system: Literal["RESOLVE 2017", "EPA Level IV"]
+    groups: list[EcologyGroup]
+    regions: list[EcoregionOverlap]
+    unmapped_percent: float
+    method: str
+    warnings: list[str] = []
+
+
+class SceneRef(Contract):
+    id: str
+    collection: str
+    platform: str
+    acquired_at: datetime
+    cloud_cover_percent: float | None
+    aoi_coverage_percent: float
+    preview_url: str | None
+    stac_url: str
+    footprint: dict[str, Any]
+
+
+class ImageryResult(Contract):
+    collection: str
+    start: date
+    end: date
+    max_cloud_percent: float
+    scenes: list[SceneRef]
+    truncated: bool
+    method: str
+
+
+class ModuleOutcome(Contract, Generic[T]):
+    """Result of one module. A failed module never blocks the others."""
+
+    status: Literal["ok", "unavailable", "error"]
+    message: str | None = None
+    result: T | None = None
+    sources: list[SourceRef] = []
+
+
+class ProfileRequest(Contract):
+    geometry: dict[str, Any]
+    name: str = Field("Untitled area", min_length=1, max_length=120)
+    boundary_repaired: bool = Field(
+        False, description="Set when the geometry was already repaired by LIT"
+    )
+    land_cover_year: int | None = Field(None, description="Defaults to the latest year")
+    imagery_start: date | None = None
+    imagery_end: date | None = None
+    max_cloud_percent: float = Field(20, ge=0, le=100)
+
+
+class ResolvedParameters(Contract):
+    land_cover_year: int
+    imagery_start: date
+    imagery_end: date
+    max_cloud_percent: float
+
+
+class LandscapeProfile(Contract):
+    schema_version: str = SCHEMA_VERSION
+    id: str
+    lit_version: str
+    generated_at: datetime
+    aoi: AOI
+    parameters: ResolvedParameters
+    land_cover: ModuleOutcome[LandCoverResult]
+    biomes: ModuleOutcome[EcologyResult]
+    ecoregions: ModuleOutcome[EcologyResult]
+    sentinel2: ModuleOutcome[ImageryResult]
+    landsat: ModuleOutcome[ImageryResult]
+    not_assessed: list[str]
+    disclaimer: str
