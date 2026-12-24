@@ -49,7 +49,7 @@ def _cell(value: Any) -> Any:
 
 
 def to_csv(profile: LandscapeProfile) -> str:
-    """One row per statistic, each with its source."""
+    """One row per statistic, each with its sources."""
     out = io.StringIO()
     writer = csv.writer(out)
     header = ["module", "category", "code", "name", "value", "unit", "source_id", "source_vintage"]
@@ -60,9 +60,10 @@ def to_csv(profile: LandscapeProfile) -> str:
         module: str, category: str, code: Any, name: str, value: Any, unit: str, year: Any = ""
     ) -> None:
         outcome = getattr(profile, module) if module in MODULES else None
-        source = outcome.sources[0] if outcome and outcome.sources else None
+        sources = outcome.sources if outcome else []
         cells = [module, category, code, name, value, unit]
-        cells += [source.id, source.vintage] if source else ["", ""]
+        cells.append("; ".join(s.id for s in sources))
+        cells.append("; ".join(dict.fromkeys(s.vintage for s in sources)))
         writer.writerow([_cell(c) for c in [*cells, year]])
 
     row("aoi", "area", "", profile.aoi.name, round(profile.aoi.area_ha, 2), "ha")

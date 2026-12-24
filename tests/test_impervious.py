@@ -68,6 +68,11 @@ def test_impervious_reaches_the_report_and_csv(engine):
     totals = [r for r in rows if r["module"] == "impervious" and r["category"] == "total"]
     assert {r["year"] for r in totals} == {"1985", "2024", "2025"}
     assert {r["source_id"] for r in totals} == {"annual-nlcd-impervious"}
+    roads = [r for r in rows if r["module"] == "built_type"]
+    both = {"annual-nlcd-impervious", "annual-nlcd-impervious-descriptor"}
+    assert {frozenset(r["source_id"].split("; ")) for r in roads} == {frozenset(both)}
+    assert {s.id for s in profile.built_type.sources} == both
+    assert all(len(s.request_urls) == 3 for s in profile.built_type.sources)
 
 
 def test_roads_and_other_surfaces_add_up_to_the_impervious_area():

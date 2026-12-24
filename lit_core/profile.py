@@ -61,10 +61,10 @@ NOT_ASSESSED = [
 ]
 
 
-def _run(module: str, work: Callable[[], tuple[T, SourceRef]]) -> ModuleOutcome[T]:
+def _run(module: str, work: Callable[[], tuple[T, *tuple[SourceRef, ...]]]) -> ModuleOutcome[T]:
     try:
-        result, source = work()
-        return ModuleOutcome(status="ok", result=result, sources=[source])
+        result, *sources = work()
+        return ModuleOutcome(status="ok", result=result, sources=sources)
     except CoverageError as exc:
         return ModuleOutcome(status="unavailable", message=str(exc))
     except LITError as exc:
@@ -124,7 +124,7 @@ class LandscapeEngine:
 
     def _every_year(
         self, years: list[int], load: Callable[[int], R], analyze: Callable[[Iterator[R]], S]
-    ) -> tuple[S, SourceRef]:
+    ) -> tuple[S, *tuple[SourceRef, ...]]:
         """Load every year, a few at a time, and stop early if the service is failing."""
         missing: list[int] = []
         loaded: list[SourceRef] = []
@@ -148,13 +148,18 @@ class LandscapeEngine:
         result = analyze(rasters())
         if missing:
             result.warnings.append(f"No data could be loaded for {', '.join(map(str, missing))}.")
-        source = loaded[-1].model_copy(
-            update={
-                "vintage": f"{result.years[0]} to {result.years[-1]}, annual",
-                "request_urls": [url for s in loaded for url in s.request_urls],
-            }
-        )
-        return result, source
+        sources = [
+            source.model_copy(
+                update={
+                    "vintage": f"{result.years[0]} to {result.years[-1]}, annual",
+                    "request_urls": [
+                        u for s in loaded if s.id == source.id for u in s.request_urls
+                    ],
+                }
+            )
+            for source in {s.id: s for s in loaded}.values()
+        ]
+        return result, *sources
 
     def land_cover_series(self, aoi: AOI) -> tuple[LandCoverSeriesResult, SourceRef]:
         result, source = self._every_year(
@@ -172,13 +177,12 @@ class LandscapeEngine:
             lambda found: analyze_impervious((raster for (raster,) in found), aoi),
         )
 
-    def built_type_series(self, aoi: AOI) -> tuple[BuiltTypeResult, SourceRef]:
-        result, source = self._every_year(
+    def built_type_series(self, aoi: AOI) -> tuple[BuiltTypeResult, SourceRef, SourceRef]:
+        return self._every_year(
             self.built_type.years(),
             lambda year: (self.impervious_raster(aoi, year), self.built_type_raster(aoi, year)),
             lambda found: analyze_built_type(((kind, percent) for percent, kind in found), aoi),
         )
-        return result, source
 
     def characterize(self, request: ProfileRequest) -> LandscapeProfile:
         aoi = build_aoi(request.geometry, request.name)
@@ -209,7 +213,7 @@ class LandscapeEngine:
             wait([jobs["land_cover_series"]])
             return self.impervious_series(aoi)
 
-        def built_type() -> tuple[BuiltTypeResult, SourceRef]:
+        def built_type() -> tuple[BuiltTypeResult, SourceRef, SourceRef]:
             percent = jobs["impervious"].result()
             if percent.status == "error":
                 raise ProviderError(percent.message or "Impervious surface could not be loaded.")

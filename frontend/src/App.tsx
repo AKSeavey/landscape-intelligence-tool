@@ -228,7 +228,7 @@ export function App() {
         legend: visible
           ? legendFor(profile!, visible, shownYears)
           : [],
-        credits: `Sources: ${[...sources, satellite ? 'Imagery: USGS The National Map' : base].join('; ')}. Made with the Landscape Intelligence Tool on ${isoDay(0)}. Not a professional environmental assessment.`,
+        credits: `Sources: ${[...new Set(sources), satellite ? 'Imagery: USGS The National Map' : base].join('; ')}. Made with the Landscape Intelligence Tool on ${isoDay(0)}. Not a professional environmental assessment.`,
         compare: swipe,
         position,
       })
