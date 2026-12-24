@@ -5,7 +5,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 T = TypeVar("T")
 
 
@@ -62,6 +62,68 @@ class LandCoverResult(Contract):
     nodata_pixels: int
     mapped_area_ha: float
     coverage_percent: float
+    method: str
+    warnings: list[str] = []
+
+
+class ChangeItem(Contract):
+    """Area of one class or broad group in both years."""
+
+    code: int | None
+    name: str
+    color: str | None
+    start_ha: float
+    end_ha: float
+    gain_ha: float
+    loss_ha: float
+    net_ha: float
+
+
+class Transition(Contract):
+    from_code: int | None
+    from_name: str
+    to_code: int | None
+    to_name: str
+    pixels: int
+    area_ha: float
+    percent: float = Field(description="Share of the compared area")
+
+
+class ChangeLevel(Contract):
+    items: list[ChangeItem]
+    transitions: list[Transition]
+    changed_pixels: int
+    changed_area_ha: float
+    changed_percent: float
+
+
+class LandCoverChangeResult(Contract):
+    classification_system: str
+    start_year: int
+    end_year: int
+    groups: ChangeLevel
+    classes: ChangeLevel
+    compared_pixels: int
+    compared_area_ha: float
+    coverage_percent: float
+    method: str
+    warnings: list[str] = []
+
+
+class SeriesItem(Contract):
+    """One class or broad group. Lists line up with the years of the series."""
+
+    name: str
+    color: str
+    area_ha: list[float]
+    percent: list[float]
+
+
+class LandCoverSeriesResult(Contract):
+    classification_system: str
+    years: list[int]
+    groups: list[SeriesItem]
+    classes: list[SeriesItem]
     method: str
     warnings: list[str] = []
 
@@ -132,6 +194,9 @@ class ProfileRequest(Contract):
         False, description="Set when the geometry was already repaired by LIT"
     )
     land_cover_year: int | None = Field(None, description="Defaults to the latest year")
+    compare_year: int | None = Field(
+        None, description="Earlier year for land cover change. Defaults to the first year"
+    )
     imagery_start: date | None = None
     imagery_end: date | None = None
     max_cloud_percent: float = Field(20, ge=0, le=100)
@@ -139,6 +204,7 @@ class ProfileRequest(Contract):
 
 class ResolvedParameters(Contract):
     land_cover_year: int
+    compare_year: int | None
     imagery_start: date
     imagery_end: date
     max_cloud_percent: float
@@ -152,6 +218,8 @@ class LandscapeProfile(Contract):
     aoi: AOI
     parameters: ResolvedParameters
     land_cover: ModuleOutcome[LandCoverResult]
+    land_cover_change: ModuleOutcome[LandCoverChangeResult]
+    land_cover_series: ModuleOutcome[LandCoverSeriesResult]
     biomes: ModuleOutcome[EcologyResult]
     ecoregions: ModuleOutcome[EcologyResult]
     sentinel2: ModuleOutcome[ImageryResult]

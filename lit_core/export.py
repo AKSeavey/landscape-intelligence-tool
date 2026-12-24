@@ -15,12 +15,15 @@ from rasterio.io import MemoryFile
 from rasterio.shutil import copy as raster_copy
 from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds
 
+from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
-from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome
+from lit_core.contracts import AOI, LandCoverSeriesResult, LandscapeProfile, ModuleOutcome
 from lit_core.providers.base import CategoricalRaster
 
 MODULES = {
     "land_cover": "Land cover",
+    "land_cover_series": "Land cover over time",
+    "land_cover_change": "Land cover change",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
@@ -48,14 +51,17 @@ def to_csv(profile: LandscapeProfile) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
     header = ["module", "category", "code", "name", "value", "unit", "source_id", "source_vintage"]
+    header.append("year")
     writer.writerow(header)
 
-    def row(module: str, category: str, code: Any, name: str, value: Any, unit: str) -> None:
+    def row(
+        module: str, category: str, code: Any, name: str, value: Any, unit: str, year: Any = ""
+    ) -> None:
         outcome = getattr(profile, module) if module in MODULES else None
         source = outcome.sources[0] if outcome and outcome.sources else None
         cells = [module, category, code, name, value, unit]
         cells += [source.id, source.vintage] if source else ["", ""]
-        writer.writerow([_cell(c) for c in cells])
+        writer.writerow([_cell(c) for c in [*cells, year]])
 
     row("aoi", "area", "", profile.aoi.name, round(profile.aoi.area_ha, 2), "ha")
     row("aoi", "area", "", profile.aoi.name, round(profile.aoi.area_acres, 2), "acres")
@@ -64,6 +70,24 @@ def to_csv(profile: LandscapeProfile) -> str:
             row("land_cover", "class", c.code, c.name, round(c.area_ha, 2), "ha")
             row("land_cover", "class", c.code, c.name, round(c.area_acres, 2), "acres")
             row("land_cover", "class", c.code, c.name, round(c.percent, 2), "percent")
+    if change := profile.land_cover_change.result:
+        for prefix, level in (("group", change.groups), ("class", change.classes)):
+            for i in level.items:
+                for measure in ("start", "end", "gain", "loss", "net"):
+                    value = round(getattr(i, f"{measure}_ha"), 2)
+                    row("land_cover_change", f"{prefix}_{measure}", i.code, i.name, value, "ha")
+            for t in level.transitions:
+                code = f"{t.from_code}>{t.to_code}" if t.from_code is not None else ""
+                name = f"{t.from_name} to {t.to_name}"
+                category = f"{prefix}_transition"
+                row("land_cover_change", category, code, name, round(t.area_ha, 2), "ha")
+                row("land_cover_change", category, code, name, round(t.percent, 2), "percent")
+    if series := profile.land_cover_series.result:
+        for prefix, items in (("group", series.groups), ("class", series.classes)):
+            for s in items:
+                for year, hectares, share in zip(series.years, s.area_ha, s.percent, strict=True):
+                    row("land_cover_series", prefix, "", s.name, round(hectares, 2), "ha", year)
+                    row("land_cover_series", prefix, "", s.name, round(share, 2), "percent", year)
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -106,11 +130,44 @@ def to_geojson(profile: LandscapeProfile) -> str:
     return json.dumps({"type": "FeatureCollection", "features": features})
 
 
+CHART_WIDTH, CHART_HEIGHT = 800, 280
+
+
+def _chart(series: LandCoverSeriesResult) -> dict[str, Any]:
+    """Stacked area shapes for the report, with the largest group at the bottom."""
+    first, last = series.years[0], series.years[-1]
+    span = max(1, last - first)
+
+    def x(year: int) -> float:
+        return round((year - first) / span * CHART_WIDTH, 1)
+
+    base = np.zeros(len(series.years))
+    shapes = []
+    for item in series.groups:
+        top = base + np.array(item.percent)
+        edge = [*zip(series.years, top, strict=True)]
+        edge += reversed([*zip(series.years, base, strict=True)])
+        points = " ".join(f"{x(y)},{CHART_HEIGHT * (1 - p / 100):.1f}" for y, p in edge)
+        shapes.append({"points": points, "color": item.color, "name": item.name})
+        base = top
+    ticks = sorted({first, last, *(y for y in series.years if y % 10 == 0)})
+    ticks = [y for y in ticks if y in (first, last) or (y - first > 3 and last - y > 3)]
+    return {
+        "width": CHART_WIDTH,
+        "height": CHART_HEIGHT,
+        "shapes": shapes,
+        "ticks": [(year, x(year), series.years.index(year)) for year in ticks],
+    }
+
+
 def to_html(profile: LandscapeProfile) -> str:
     env = Environment(
         loader=PackageLoader("lit_core"), autoescape=select_autoescape(), trim_blocks=True
     )
-    return env.get_template("report.html").render(p=profile, modules=outcomes(profile))
+    series = profile.land_cover_series.result
+    return env.get_template("report.html").render(
+        p=profile, modules=outcomes(profile), chart=_chart(series) if series else None
+    )
 
 
 def _clip(raster: CategoricalRaster, aoi: AOI) -> np.ndarray:
@@ -121,31 +178,53 @@ def _rgb(color: str) -> tuple[int, int, int]:
     return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
 
 
-def to_geotiff(raster: CategoricalRaster, aoi: AOI) -> bytes:
-    """Clipped land cover as a Cloud Optimized GeoTIFF with the official color table."""
-    height, width = raster.data.shape
+def _cog(
+    data: np.ndarray,
+    raster: CategoricalRaster,
+    nodata: int,
+    tags: dict[str, str],
+    colors: dict[int, tuple[int, int, int, int]] | None = None,
+) -> bytes:
+    height, width = data.shape
     profile = {
         "driver": "GTiff",
         "height": height,
         "width": width,
         "count": 1,
-        "dtype": "uint8",
+        "dtype": data.dtype.name,
         "crs": raster.crs,
         "transform": raster.transform,
-        "nodata": raster.nodata,
+        "nodata": nodata,
     }
     with MemoryFile() as plain, MemoryFile() as cog:
         with plain.open(**profile) as dst:
-            dst.write(_clip(raster, aoi), 1)
-            dst.write_colormap(1, {k: (*_rgb(v.color), 255) for k, v in raster.legend.items()})
+            dst.write(data, 1)
+            if colors:
+                dst.write_colormap(1, colors)
             dst.update_tags(
                 classification=raster.classification_system,
-                year=str(raster.year),
                 attribution=raster.source.attribution,
+                **tags,
             )
         with plain.open() as src:
             raster_copy(src, cog.name, driver="COG", compress="DEFLATE", resampling="NEAREST")
         return bytes(cog.getbuffer())
+
+
+def to_geotiff(raster: CategoricalRaster, aoi: AOI) -> bytes:
+    """Clipped land cover as a Cloud Optimized GeoTIFF with the official color table."""
+    colors = {k: (*_rgb(v.color), 255) for k, v in raster.legend.items()}
+    return _cog(_clip(raster, aoi), raster, raster.nodata, {"year": str(raster.year)}, colors)
+
+
+def to_change_geotiff(before: CategoricalRaster, after: CategoricalRaster, aoi: AOI) -> bytes:
+    tags = {
+        "start_year": str(before.year),
+        "end_year": str(after.year),
+        "coding": "Unchanged pixels hold their class code. Changed pixels hold the earlier code "
+        "times 100 plus the later code.",
+    }
+    return _cog(change_codes(before, after, aoi), after, CHANGE_NODATA, tags)
 
 
 def to_map_png(raster: CategoricalRaster, aoi: AOI) -> tuple[bytes, list[list[float]]]:

@@ -1,11 +1,16 @@
 """Runs against the real public services: pytest -m network"""
 
 import pytest
+from rasterio.io import MemoryFile
+from rasterio.transform import array_bounds
 
+from lit_core.analysis.change import change_codes
 from lit_core.contracts import ProfileRequest
 from lit_core.demo import DEMO_AREAS
+from lit_core.geometry import build_aoi
 from lit_core.http import DataClient
 from lit_core.profile import LandscapeEngine
+from lit_core.providers.nlcd import AnnualNLCDProvider
 
 pytestmark = pytest.mark.network
 
@@ -21,3 +26,35 @@ def test_middle_rio_grande(tmp_path):
     assert {r.code for r in profile.ecoregions.result.regions} >= {"22g", "22m"}
     assert len(profile.biomes.result.regions) == 2
     assert profile.sentinel2.status == profile.landsat.status == "ok"
+
+
+@pytest.mark.network
+def test_change_matches_the_official_usgs_product():
+    client = DataClient()
+    provider = AnnualNLCDProvider(client)
+    aoi = build_aoi(DEMO_AREAS["corrales-bosque"]["geometry"])
+    before, after = provider.fetch(aoi, 2024), provider.fetch(aoi, 2025)
+    workspace = "mrlc_Land-Cover-Change-Native_conus_year_data"
+    height, width = after.data.shape
+    left, bottom, right, top = array_bounds(height, width, after.transform)
+    fetched = client.get(
+        f"https://www.mrlc.gov/geoserver/{workspace}/wcs",
+        {
+            "service": "WCS",
+            "version": "1.0.0",
+            "request": "GetCoverage",
+            "coverage": f"{workspace}:Land-Cover-Change-Native_conus_year_data",
+            "crs": after.crs,
+            "bbox": f"{left},{bottom},{right},{top}",
+            "width": width,
+            "height": height,
+            "time": "2025-01-01T00:00:00.000Z",
+            "format": "GeoTIFF",
+        },
+    )
+    with MemoryFile(fetched.content) as memory, memory.open() as dataset:
+        official = dataset.read(1)
+    ours = change_codes(before, after, aoi)
+    inside = ours != 0
+    assert (ours[inside] > 99).any()
+    assert (ours[inside] == official[inside]).all()

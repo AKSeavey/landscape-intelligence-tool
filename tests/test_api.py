@@ -23,11 +23,23 @@ def test_profile_round_trip_and_exports(api):
     assert image.content.startswith(b"\x89PNG")
     assert corners[0][0] <= -106.65 and corners[0][1] >= 35.20
 
-    for kind in ("json", "csv", "geojson", "html", "tif"):
+    assert api.get(f"{base}/land-cover-change.png").content.startswith(b"\x89PNG")
+    earlier = api.get(f"{base}/land-cover.png", params={"year": 1985})
+    assert earlier.content.startswith(b"\x89PNG") and earlier.headers["x-corners"]
+    assert api.get(f"{base}/land-cover.png", params={"year": 1900}).status_code == 422
+    for kind in ("json", "csv", "geojson", "html", "tif", "change-tif"):
         response = api.get(f"{base}/export/{kind}")
         assert response.status_code == 200 and response.content
     assert "<b>Test" not in api.get(f"{base}/export/html").text
     assert api.get(f"{base}/export/exe").status_code == 404
+
+
+def test_profile_without_change_has_no_change_files(api):
+    created = api.post("/api/profiles", json={"geometry": SQUARE, "land_cover_year": 1985})
+    base = f"/api/profiles/{created.json()['id']}"
+    assert api.get(f"{base}/export/tif").status_code == 200
+    assert api.get(f"{base}/export/change-tif").status_code == 404
+    assert api.get(f"{base}/land-cover-change.png").status_code == 404
 
 
 def test_upload(api):

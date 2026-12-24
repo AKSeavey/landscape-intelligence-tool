@@ -41,6 +41,44 @@ export interface LandCover {
   warnings: string[]
 }
 
+export interface ChangeLevel {
+  items: {
+    code: number | null
+    name: string
+    color: string | null
+    start_ha: number
+    end_ha: number
+    gain_ha: number
+    net_ha: number
+  }[]
+  transitions: { from_name: string; to_name: string; area_ha: number; percent: number }[]
+  changed_percent: number
+}
+
+export interface LandCoverChange {
+  start_year: number
+  end_year: number
+  groups: ChangeLevel
+  classes: ChangeLevel
+  method: string
+  warnings: string[]
+}
+
+export interface SeriesItem {
+  name: string
+  color: string
+  area_ha: number[]
+  percent: number[]
+}
+
+export interface LandCoverSeries {
+  years: number[]
+  groups: SeriesItem[]
+  classes: SeriesItem[]
+  method: string
+  warnings: string[]
+}
+
 export interface Ecology {
   system: string
   groups: { level: string; name: string; area_ha: number; percent: number }[]
@@ -88,6 +126,8 @@ export interface Profile {
   generated_at: string
   aoi: AOI
   land_cover: Outcome<LandCover>
+  land_cover_change: Outcome<LandCoverChange>
+  land_cover_series: Outcome<LandCoverSeries>
   biomes: Outcome<Ecology>
   ecoregions: Outcome<Ecology>
   sentinel2: Outcome<Imagery>
@@ -105,6 +145,7 @@ export interface DemoArea {
 
 export interface ProfileOptions {
   land_cover_year: number | null
+  compare_year: number | null
   imagery_start: string
   imagery_end: string
   max_cloud_percent: number
@@ -161,8 +202,31 @@ export const createProfile = (aoi: AOI, options: ProfileOptions, signal: AbortSi
 
 export type Corners = [[number, number], [number, number], [number, number], [number, number]]
 
-export async function getLandCoverImage(id: string): Promise<{ url: string; corners: Corners }> {
-  const response = await request(`/api/profiles/${id}/land-cover.png`)
-  const corners = JSON.parse(response.headers.get('X-Corners')!)
-  return { url: URL.createObjectURL(await response.blob()), corners }
+export const landCoverPath = (id: string, year: number) => `${id}/land-cover.png?year=${year}`
+
+export interface MapImage {
+  url: string
+  corners: Corners
+}
+
+const images = new Map<string, Promise<MapImage>>()
+
+export function getMapImage(path: string): Promise<MapImage> {
+  let image = images.get(path)
+  if (!image) {
+    image = request(`/api/profiles/${path}`).then(async (response) => ({
+      url: URL.createObjectURL(await response.blob()),
+      corners: JSON.parse(response.headers.get('X-Corners')!),
+    }))
+    image.catch(() => images.delete(path))
+    images.set(path, image)
+  }
+  return image
+}
+
+export function forgetMapImages() {
+  for (const image of images.values()) {
+    image.then(({ url }) => URL.revokeObjectURL(url), () => undefined)
+  }
+  images.clear()
 }

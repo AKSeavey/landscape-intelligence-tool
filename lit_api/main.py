@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from lit_core import __version__, export
+from lit_core.analysis.change import changed_to
 from lit_core.catalog import CATALOG
 from lit_core.contracts import AOI, LandscapeProfile, ProfileRequest, SourceRef
 from lit_core.demo import DEMO_AREAS
@@ -165,9 +166,23 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         return engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
 
     @app.get("/api/profiles/{profile_id}/land-cover.png")
-    def land_cover_png(profile_id: str) -> Response:
+    def land_cover_png(profile_id: str, year: int | None = None) -> Response:
         profile = store.load(profile_id)
-        png, corners = export.to_map_png(raster_for(profile), profile.aoi)
+        raster = engine.land_cover_raster(profile.aoi, year) if year else raster_for(profile)
+        png, corners = export.to_map_png(raster, profile.aoi)
+        return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
+
+    def change_rasters(profile: LandscapeProfile) -> Any:
+        year = profile.parameters.compare_year
+        if profile.land_cover_change.result is None or year is None:
+            raise HTTPException(404, "This profile has no land cover change.")
+        return engine.land_cover_raster(profile.aoi, year), raster_for(profile)
+
+    @app.get("/api/profiles/{profile_id}/land-cover-change.png")
+    def land_cover_change_png(profile_id: str) -> Response:
+        profile = store.load(profile_id)
+        changed = changed_to(*change_rasters(profile), profile.aoi)
+        png, corners = export.to_map_png(changed, profile.aoi)
         return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
 
     @app.get("/api/profiles/{profile_id}/export/{kind}")
@@ -185,11 +200,15 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
             content = render(profile)
         elif kind == "tif":
             content, media = export.to_geotiff(raster_for(profile), profile.aoi), "image/tiff"
+        elif kind == "change-tif":
+            content = export.to_change_geotiff(*change_rasters(profile), profile.aoi)
+            media = "image/tiff"
         else:
-            raise HTTPException(404, "Choose json, csv, geojson, html or tif.")
+            raise HTTPException(404, "Choose json, csv, geojson, html, tif or change-tif.")
         slug = re.sub(r"[^a-z0-9]+", "-", profile.aoi.name.lower()).strip("-") or "area"
+        suffix = "-change.tif" if kind == "change-tif" else f".{kind}"
         disposition = "inline" if kind == "html" else "attachment"
-        headers = {"Content-Disposition": f'{disposition}; filename="lit-{slug}.{kind}"'}
+        headers = {"Content-Disposition": f'{disposition}; filename="lit-{slug}{suffix}"'}
         return Response(content, media_type=media, headers=headers)
 
     dist = Path(os.environ.get("LIT_FRONTEND_DIR") or "frontend/dist")

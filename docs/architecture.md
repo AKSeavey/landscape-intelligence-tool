@@ -15,7 +15,7 @@ lit_core/
 ## How a profile is made
 
 1. `geometry.build_aoi` validates and repairs the boundary, checks size limits and measures geodesic area.
-2. `LandscapeEngine` runs the land cover, biome, ecoregion, Sentinel-2 and Landsat modules in parallel.
+2. `LandscapeEngine` runs the land cover, land cover change, biome, ecoregion, Sentinel-2 and Landsat modules in parallel.
 3. Each provider downloads and validates data, then passes it to an analysis function with a `SourceRef`.
 4. Each module returns a `ModuleOutcome`: a result with its sources, or the reason it is missing. One failed service does not block the others.
 5. The API saves the profile as JSON. Exports are rendered from that file. Raster exports read the cached download.
