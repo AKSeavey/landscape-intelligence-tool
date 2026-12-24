@@ -36,6 +36,21 @@
 <div class="scroll"><table><thead><tr><th>Class</th><th class="n">Hectares</th><th class="n">Acres</th><th class="n">Share</th></tr></thead><tbody>
 {% for c in m.result.classes %}<tr><td><span class="swatch" style="background:{{ c.color }}"></span>{{ c.name }} ({{ c.code }})</td><td class="n">{{ "{:,.1f}".format(c.area_ha) }}</td><td class="n">{{ "{:,.1f}".format(c.area_acres) }}</td><td class="n">{{ "<0.1" if c.percent < 0.05 else "%.1f"|format(c.percent) }}%</td></tr>
 {% endfor %}</tbody></table></div>
+{% elif key == "land_cover_change" %}
+{% set r = m.result %}
+<p>Between {{ r.start_year }} and {{ r.end_year }}, {{ "%.1f"|format(r.groups.changed_percent) }}% of this area moved to a different broad group, and {{ "%.1f"|format(r.classes.changed_percent) }}% changed class.</p>
+{% for label, level in (("Broad groups", r.groups), ("Classes", r.classes)) %}
+<h3>{{ label }}</h3>
+<div class="scroll"><table><thead><tr><th>Name</th><th class="n">{{ r.start_year }} (ha)</th><th class="n">{{ r.end_year }} (ha)</th><th class="n">Gain</th><th class="n">Loss</th><th class="n">Net</th></tr></thead><tbody>
+{% for i in level.items %}<tr><td>{{ i.name }}</td><td class="n">{{ "{:,.1f}".format(i.start_ha) }}</td><td class="n">{{ "{:,.1f}".format(i.end_ha) }}</td><td class="n">{{ "{:,.1f}".format(i.gain_ha) }}</td><td class="n">{{ "{:,.1f}".format(i.loss_ha) }}</td><td class="n">{{ "{:+,.1f}".format(i.net_ha) if i.net_ha else "0.0" }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if level.transitions %}
+<h3>{{ label }}: largest conversions</h3>
+<div class="scroll"><table><thead><tr><th>From</th><th>To</th><th class="n">Hectares</th><th class="n">Share of area</th></tr></thead><tbody>
+{% for t in level.transitions[:10] %}<tr><td>{{ t.from_name }}</td><td>{{ t.to_name }}</td><td class="n">{{ "{:,.1f}".format(t.area_ha) }}</td><td class="n">{{ "<0.1" if t.percent < 0.05 else "%.1f"|format(t.percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+{% endfor %}
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>
 <div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>

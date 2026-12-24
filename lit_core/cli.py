@@ -19,6 +19,7 @@ def main() -> int:
     source.add_argument("--demo", choices=sorted(DEMO_AREAS))
     source.add_argument("--aoi", type=Path, help="GeoJSON or KML file")
     parser.add_argument("--year", type=int, help="land cover year, default latest")
+    parser.add_argument("--compare-year", type=int, help="earlier year, default first")
     parser.add_argument("--out", type=Path, default=Path("output"))
     args = parser.parse_args()
     try:
@@ -29,7 +30,12 @@ def main() -> int:
             geometry, name = parse_upload(args.aoi.name, args.aoi.read_bytes()), args.aoi.stem
         engine = LandscapeEngine()
         profile = engine.characterize(
-            ProfileRequest(geometry=geometry, name=name, land_cover_year=args.year)
+            ProfileRequest(
+                geometry=geometry,
+                name=name,
+                land_cover_year=args.year,
+                compare_year=args.compare_year,
+            )
         )
         args.out.mkdir(parents=True, exist_ok=True)
         for suffix, render in {
@@ -39,10 +45,15 @@ def main() -> int:
             "html": export.to_html,
         }.items():
             (args.out / f"profile.{suffix}").write_text(render(profile), encoding="utf-8")
-        (args.out / "land_cover.tif").unlink(missing_ok=True)
+        for name in ("land_cover.tif", "land_cover_change.tif"):
+            (args.out / name).unlink(missing_ok=True)
         if profile.land_cover.result:
             raster = engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
             (args.out / "land_cover.tif").write_bytes(export.to_geotiff(raster, profile.aoi))
+            if profile.land_cover_change.result:
+                before = engine.land_cover_raster(profile.aoi, profile.parameters.compare_year)
+                change = export.to_change_geotiff(before, raster, profile.aoi)
+                (args.out / "land_cover_change.tif").write_bytes(change)
     except (LITError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

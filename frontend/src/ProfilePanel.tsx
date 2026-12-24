@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react'
-import type { Ecology, Imagery, LandCover, Outcome, Profile, Scene, Source } from './api'
-import { area, day, percent, regionColor } from './format'
+import type { Ecology, Imagery, LandCover, LandCoverChange, Outcome, Profile, Scene, Source } from './api'
+import { area, day, percent, regionColor, signedArea } from './format'
 
 function Sources({ sources, method }: { sources: Source[]; method: string }) {
   return (
@@ -90,6 +90,79 @@ function LandCoverTable({ result, acres }: { result: LandCover; acres: boolean }
           ))}
         </tbody>
       </table>
+    </>
+  )
+}
+
+const ACRES_PER_HECTARE = 2.471053814671653
+
+interface ChangeProps {
+  result: LandCoverChange
+  acres: boolean
+  onShowMap: () => void
+}
+
+function Change({ result, acres, onShowMap }: ChangeProps) {
+  const [detailed, setDetailed] = useState(false)
+  const level = detailed ? result.classes : result.groups
+  const convert = (hectares: number) => (acres ? hectares * ACRES_PER_HECTARE : hectares)
+  const unit = acres ? 'Acres' : 'Hectares'
+  return (
+    <>
+      <p>
+        {percent(level.changed_percent)} of this area changed{' '}
+        {detailed ? 'land cover class' : 'between broad groups'}. On the map, changed pixels show
+        their {result.end_year} class color.
+      </p>
+      <div className="actions">
+        <button type="button" className="link" onClick={onShowMap}>Show change on map</button>
+        <button type="button" className="link" onClick={() => setDetailed(!detailed)}>
+          Show {detailed ? 'broad groups' : 'detailed classes'}
+        </button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{unit}</th>
+            <th scope="col" className="n">{result.start_year}</th>
+            <th scope="col" className="n">{result.end_year}</th>
+            <th scope="col" className="n">Net</th>
+          </tr>
+        </thead>
+        <tbody>
+          {level.items.map((i) => (
+            <tr key={i.name}>
+              <td>
+                {i.color && <i className="swatch" style={{ background: i.color }} />}
+                {i.name.replace('/', '/\u200b')}
+              </td>
+              <td className="n">{area(convert(i.start_ha))}</td>
+              <td className="n">{area(convert(i.end_ha))}</td>
+              <td className="n">{signedArea(convert(i.net_ha))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {level.transitions.length > 0 && (
+        <table className="conversions">
+          <thead>
+            <tr>
+              <th scope="col">Largest conversions</th>
+              <th scope="col" className="n">{unit}</th>
+              <th scope="col" className="n">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {level.transitions.slice(0, 6).map((t) => (
+              <tr key={`${t.from_name}-${t.to_name}`}>
+                <td>{t.from_name} to {t.to_name}</td>
+                <td className="n">{area(convert(t.area_ha))}</td>
+                <td className="n">{percent(t.percent)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </>
   )
 }
@@ -208,17 +281,21 @@ const EXPORTS = [
   ['csv', 'Statistics (CSV)'],
   ['geojson', 'Boundaries (GeoJSON)'],
   ['tif', 'Land cover (GeoTIFF)'],
+  ['change-tif', 'Land cover change (GeoTIFF)'],
 ] as const
 
 interface Props {
   profile: Profile
   scene: string | null
   onScene: (scene: Scene | null) => void
+  onShowChange: () => void
 }
 
-export function ProfilePanel({ profile, scene, onScene }: Props) {
+export function ProfilePanel({ profile, scene, onScene, onShowChange }: Props) {
   const [acres, setAcres] = useState(false)
   const cover = profile.land_cover.result
+  const change = profile.land_cover_change.result
+  const available = { tif: cover, 'change-tif': change }
   return (
     <>
       <Module title={cover ? `Land cover in ${cover.year}` : 'Land cover'} outcome={profile.land_cover}>
@@ -230,6 +307,16 @@ export function ProfilePanel({ profile, scene, onScene }: Props) {
             </button>
           </>
         )}
+      </Module>
+      <Module
+        title={
+          change
+            ? `Land cover change, ${change.start_year} to ${change.end_year}`
+            : 'Land cover change'
+        }
+        outcome={profile.land_cover_change}
+      >
+        {(result) => <Change result={result} acres={acres} onShowMap={onShowChange} />}
       </Module>
       <Module title="Biomes and ecoregions" outcome={profile.biomes}>
         {(result) => <Regions result={result} />}
@@ -246,7 +333,7 @@ export function ProfilePanel({ profile, scene, onScene }: Props) {
       <section>
         <h2>Download</h2>
         <ul className="exports">
-          {EXPORTS.filter(([kind]) => kind !== 'tif' || cover).map(([kind, label]) => (
+          {EXPORTS.filter(([kind]) => !(kind in available) || available[kind as 'tif']).map(([kind, label]) => (
             <li key={kind}>
               <a
                 href={`/api/profiles/${profile.id}/export/${kind}`}

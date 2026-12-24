@@ -22,6 +22,7 @@ const isoDay = (daysAgo: number) =>
 
 const LAYERS: [Layer, string][] = [
   ['land_cover', 'Land cover'],
+  ['land_cover_change', 'Land cover change'],
   ['biomes', 'Biomes and ecoregions'],
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
@@ -32,6 +33,7 @@ export function App() {
   const [years, setYears] = useState<number[]>([])
   const [options, setOptions] = useState<ProfileOptions>(() => ({
     land_cover_year: null,
+    compare_year: null,
     imagery_start: isoDay(90),
     imagery_end: isoDay(0),
     max_cloud_percent: 20,
@@ -103,6 +105,16 @@ export function App() {
     } finally {
       if (running.current === controller) setBusy(false)
     }
+  }
+
+  const latest = options.land_cover_year ?? years[0]
+  const earlier = years.filter((year) => year < latest)
+
+  function chooseYear(value: string) {
+    const year = value ? Number(value) : null
+    const compare = options.compare_year
+    const keep = compare !== null && (year === null || compare < year)
+    update({ land_cover_year: year, compare_year: keep ? compare : null })
   }
 
   const update = (change: Partial<ProfileOptions>) => setOptions({ ...options, ...change })
@@ -190,13 +202,28 @@ export function App() {
               Land cover year
               <select
                 value={options.land_cover_year ?? ''}
-                onChange={(e) => update({ land_cover_year: Number(e.target.value) || null })}
+                onChange={(e) => chooseYear(e.target.value)}
               >
                 <option value="">Latest{years[0] ? ` (${years[0]})` : ''}</option>
                 {years.slice(1).map((year) => <option key={year}>{year}</option>)}
               </select>
             </label>
             <label>
+              Compare with
+              <select
+                value={options.compare_year ?? ''}
+                disabled={!earlier.length}
+                onChange={(e) =>
+                  update({ compare_year: e.target.value ? Number(e.target.value) : null })
+                }
+              >
+                <option value="">
+                  {earlier.length ? `Earliest (${earlier.at(-1)})` : 'No earlier year'}
+                </option>
+                {earlier.slice(0, -1).map((year) => <option key={year}>{year}</option>)}
+              </select>
+            </label>
+            <label className="wide">
               Maximum cloud (%)
               <input
                 type="number"
@@ -233,7 +260,16 @@ export function App() {
           </form>
         )}
         {profile && (
-          <ProfilePanel key={profile.id} profile={profile} scene={scene?.id ?? null} onScene={setScene} />
+          <ProfilePanel
+            key={profile.id}
+            profile={profile}
+            scene={scene?.id ?? null}
+            onScene={setScene}
+            onShowChange={() => {
+              setLayer('land_cover_change')
+              mapPane.current?.scrollIntoView({ block: 'nearest' })
+            }}
+          />
         )}
       </aside>
     </div>

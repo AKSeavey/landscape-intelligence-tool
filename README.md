@@ -8,13 +8,14 @@ LIT runs on your own computer. It needs no account, API key, paid service or lan
 
 - Choose an area by drawing, uploading GeoJSON or KML, entering coordinates, or picking an example near Albuquerque, New Mexico.
 - Map and measure Annual NLCD land cover (30 m) for any year from 1985.
+- Compare any two of those years: net change, conversions and a change map.
 - Measure overlap with RESOLVE 2017 biomes and EPA Level III and IV ecoregions.
 - Find Sentinel-2 and Landsat scenes by date and cloud cover.
 - Export JSON, CSV, GeoJSON, GeoTIFF and an HTML report.
 
 Land cover and EPA ecoregions cover the conterminous United States. Biomes and satellite search work worldwide.
 
-Not built yet: land cover change, terrain, vegetation indices, soils, hydrology and an MCP server. See the [backlog](docs/backlog.md).
+Not built yet: terrain, vegetation indices, soils, hydrology and an MCP server. See the [backlog](docs/backlog.md).
 
 ## Install and run
 
@@ -41,7 +42,7 @@ Settings are listed in [.env.example](.env.example).
 .venv/bin/lit --demo middle-rio-grande --year 2025 --out output
 ```
 
-This writes every export format to `output/`. Use `--aoi site.geojson` for your own boundary.
+This writes every export format to `output/`, including change since 1985. Use `--compare-year 2001` for another starting year and `--aoi site.geojson` for your own boundary.
 
 ## Use the Python package
 
@@ -62,7 +63,7 @@ for c in profile.land_cover.result.classes:
 
 ```sh
 .venv/bin/pytest               # unit tests, no network
-.venv/bin/pytest -m network    # one test against the live services
+.venv/bin/pytest -m network    # tests against the live services
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 (cd frontend && npm run dev)   # live reload, with the API running on port 8000
 ```
@@ -74,7 +75,7 @@ for c in profile.land_cover.result.classes:
 
 ## Limitations
 
-LIT summarizes public datasets. A profile is not a professional environmental assessment and does not replace field verification. Ecoregions describe broad context and do not show that a species or habitat is present.
+LIT summarizes public datasets. A profile is not a professional environmental assessment and does not replace field verification. Land cover change shows where to look, not proof of change. Ecoregions describe broad context and do not show that a species or habitat is present.
 
 ## License
 

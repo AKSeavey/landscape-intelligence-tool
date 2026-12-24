@@ -15,12 +15,14 @@ from rasterio.io import MemoryFile
 from rasterio.shutil import copy as raster_copy
 from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds
 
+from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
 from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome
 from lit_core.providers.base import CategoricalRaster
 
 MODULES = {
     "land_cover": "Land cover",
+    "land_cover_change": "Land cover change",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
@@ -64,6 +66,18 @@ def to_csv(profile: LandscapeProfile) -> str:
             row("land_cover", "class", c.code, c.name, round(c.area_ha, 2), "ha")
             row("land_cover", "class", c.code, c.name, round(c.area_acres, 2), "acres")
             row("land_cover", "class", c.code, c.name, round(c.percent, 2), "percent")
+    if change := profile.land_cover_change.result:
+        for prefix, level in (("group", change.groups), ("class", change.classes)):
+            for i in level.items:
+                for measure in ("start", "end", "gain", "loss", "net"):
+                    value = round(getattr(i, f"{measure}_ha"), 2)
+                    row("land_cover_change", f"{prefix}_{measure}", i.code, i.name, value, "ha")
+            for t in level.transitions:
+                code = f"{t.from_code}>{t.to_code}" if t.from_code is not None else ""
+                name = f"{t.from_name} to {t.to_name}"
+                category = f"{prefix}_transition"
+                row("land_cover_change", category, code, name, round(t.area_ha, 2), "ha")
+                row("land_cover_change", category, code, name, round(t.percent, 2), "percent")
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -121,31 +135,53 @@ def _rgb(color: str) -> tuple[int, int, int]:
     return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
 
 
-def to_geotiff(raster: CategoricalRaster, aoi: AOI) -> bytes:
-    """Clipped land cover as a Cloud Optimized GeoTIFF with the official color table."""
-    height, width = raster.data.shape
+def _cog(
+    data: np.ndarray,
+    raster: CategoricalRaster,
+    nodata: int,
+    tags: dict[str, str],
+    colors: dict[int, tuple[int, int, int, int]] | None = None,
+) -> bytes:
+    height, width = data.shape
     profile = {
         "driver": "GTiff",
         "height": height,
         "width": width,
         "count": 1,
-        "dtype": "uint8",
+        "dtype": data.dtype.name,
         "crs": raster.crs,
         "transform": raster.transform,
-        "nodata": raster.nodata,
+        "nodata": nodata,
     }
     with MemoryFile() as plain, MemoryFile() as cog:
         with plain.open(**profile) as dst:
-            dst.write(_clip(raster, aoi), 1)
-            dst.write_colormap(1, {k: (*_rgb(v.color), 255) for k, v in raster.legend.items()})
+            dst.write(data, 1)
+            if colors:
+                dst.write_colormap(1, colors)
             dst.update_tags(
                 classification=raster.classification_system,
-                year=str(raster.year),
                 attribution=raster.source.attribution,
+                **tags,
             )
         with plain.open() as src:
             raster_copy(src, cog.name, driver="COG", compress="DEFLATE", resampling="NEAREST")
         return bytes(cog.getbuffer())
+
+
+def to_geotiff(raster: CategoricalRaster, aoi: AOI) -> bytes:
+    """Clipped land cover as a Cloud Optimized GeoTIFF with the official color table."""
+    colors = {k: (*_rgb(v.color), 255) for k, v in raster.legend.items()}
+    return _cog(_clip(raster, aoi), raster, raster.nodata, {"year": str(raster.year)}, colors)
+
+
+def to_change_geotiff(before: CategoricalRaster, after: CategoricalRaster, aoi: AOI) -> bytes:
+    tags = {
+        "start_year": str(before.year),
+        "end_year": str(after.year),
+        "coding": "Unchanged pixels hold their class code. Changed pixels hold the earlier code "
+        "times 100 plus the later code.",
+    }
+    return _cog(change_codes(before, after, aoi), after, CHANGE_NODATA, tags)
 
 
 def to_map_png(raster: CategoricalRaster, aoi: AOI) -> tuple[bytes, list[list[float]]]:

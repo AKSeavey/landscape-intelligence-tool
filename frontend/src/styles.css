@@ -63,6 +63,7 @@ label input, label select { display: block; margin-top: .25rem; font-size: 1rem;
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem .5rem; margin-top: 1rem; }
 .options label { min-width: 0; }
 .options input[type='date'] { appearance: none; -webkit-appearance: none; min-width: 0; }
+.options .wide { grid-column: 1 / -1; }
 .options .primary { grid-column: 1 / -1; }
 
 .bar { display: flex; height: 1.75rem; margin: .25rem 0 .75rem; overflow: hidden; }
@@ -72,6 +73,8 @@ th { font-weight: 500; color: var(--muted); text-align: left; }
 th, td { padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .n { text-align: right; padding-left: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .groups { margin-bottom: 1rem; }
+.conversions { margin-top: 1rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .regions li { display: flex; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: .925rem; }
 .regions div { flex: 1; min-width: 0; }
 .regions .swatch { margin-top: .25rem; }

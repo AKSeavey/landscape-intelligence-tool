@@ -26,3 +26,6 @@ A permissive license supports reuse by agencies, researchers and practitioners. 
 
 ## 9. One developer for the first milestone (2026-12-23)
 The contracts, providers and interface changed together, so splitting them would have added conflicts. Later modules are independent and can be built in parallel.
+
+## 10. Land cover change by comparing two annual maps (2026-12-23)
+USGS states that its change product can be derived from successive land cover maps, so LIT compares two maps directly. This allows any pair of years, not only consecutive ones. The default is the first and latest year, because classification error matters most over short periods. A [published assessment](https://doi.org/10.1016/j.rse.2026.115753) rates change detection accuracy as low, so LIT shows broad groups first and always shows a caution beside the results.

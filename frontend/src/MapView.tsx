@@ -11,13 +11,13 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
-import { type AOI, getLandCoverImage, type Profile } from './api'
+import { type AOI, getMapImage, type Profile } from './api'
 import { regionColor } from './format'
 
 setWorkerUrl(workerUrl)
 
 export type DrawMode = 'polygon' | 'rectangle'
-export type Layer = 'land_cover' | 'biomes' | 'ecoregions' | 'none'
+export type Layer = 'land_cover' | 'land_cover_change' | 'biomes' | 'ecoregions' | 'none'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const SATELLITE =
@@ -172,12 +172,16 @@ export function MapView(props: Props) {
     map?.setLayoutProperty('satellite', 'visibility', satellite ? 'visible' : 'none')
   }, [map, satellite])
 
-  const landCoverId = profile?.land_cover.result ? profile.id : null
+  const rasterLayer = layer === 'land_cover' || layer === 'land_cover_change' ? layer : null
+  const imagePath =
+    profile && rasterLayer && profile[rasterLayer].result
+      ? `${profile.id}/${rasterLayer.replaceAll('_', '-')}.png`
+      : null
   useEffect(() => {
-    if (!map || !landCoverId) return
+    if (!map || !imagePath) return
     let active = true
     let objectUrl: string | null = null
-    getLandCoverImage(landCoverId)
+    getMapImage(imagePath)
       .then(({ url, corners }) => {
         if (!active) return URL.revokeObjectURL(url)
         objectUrl = url
@@ -202,7 +206,7 @@ export function MapView(props: Props) {
       if (map.getLayer('land-cover')) map.removeLayer('land-cover')
       if (map.getSource<ImageSource>('land-cover')) map.removeSource('land-cover')
     }
-  }, [map, landCoverId])
+  }, [map, imagePath])
 
   useEffect(() => {
     if (!map) return
@@ -217,11 +221,6 @@ export function MapView(props: Props) {
     })
     map.setPaintProperty('regions-fill', 'fill-opacity', opacity)
     if (image && map.getLayer('land-cover')) {
-      map.setLayoutProperty(
-        'land-cover',
-        'visibility',
-        layer === 'land_cover' ? 'visible' : 'none',
-      )
       map.setPaintProperty('land-cover', 'raster-opacity', opacity)
     }
   }, [map, image, profile, layer, opacity])

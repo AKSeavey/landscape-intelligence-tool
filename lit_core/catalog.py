@@ -21,6 +21,14 @@ ANNUAL_NLCD = SourceRef(
     ],
 )
 
+CHANGE_LIMITATIONS = [
+    "Accuracy at detecting annual change is low. Water gain and loss, forest loss and shrubland "
+    "gain scored best. Most other change types scored below 40%, even when a two-year timing "
+    "difference was allowed. See https://doi.org/10.1016/j.rse.2026.115753.",
+    "Classification error in either year appears as change.",
+    "Maps represent about July 1. Change later in the year appears in the next year's map.",
+]
+
 RESOLVE = SourceRef(
     id="resolve-ecoregions-2017",
     title="RESOLVE Terrestrial Ecoregions 2017",
