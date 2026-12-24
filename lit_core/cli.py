@@ -54,11 +54,12 @@ def main() -> int:
                 before = engine.land_cover_raster(profile.aoi, profile.parameters.compare_year)
                 change = export.to_change_geotiff(before, raster, profile.aoi)
                 (args.out / "land_cover_change.tif").write_bytes(change)
-        if profile.impervious.result:
-            raster = engine.impervious_raster(profile.aoi, profile.parameters.land_cover_year)
+        year = profile.parameters.land_cover_year
+        if (hard := profile.impervious.result) and year in hard.years:
+            raster = engine.impervious_raster(profile.aoi, year)
             (args.out / "impervious.tif").write_bytes(export.to_geotiff(raster, profile.aoi))
-        if profile.built_type.result:
-            raster = engine.built_type_raster(profile.aoi, profile.parameters.land_cover_year)
+        if (built := profile.built_type.result) and year in built.years:
+            raster = engine.built_type_raster(profile.aoi, year)
             (args.out / "built_type.tif").write_bytes(export.to_geotiff(raster, profile.aoi))
     except (LITError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

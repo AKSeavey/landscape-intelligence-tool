@@ -384,8 +384,12 @@ export function ProfilePanel(props: Props) {
   const cover = profile.land_cover.result
   const change = profile.land_cover_change.result
   const series = profile.land_cover_series.result
-  const available = { tif: cover, 'change-tif': change, 'impervious-tif': profile.impervious.result,
-    'built-type-tif': profile.built_type.result,
+  const mapped = profile.parameters.land_cover_year
+  const available = {
+    tif: cover,
+    'change-tif': change,
+    'impervious-tif': profile.impervious.result?.years.includes(mapped),
+    'built-type-tif': profile.built_type.result?.years.includes(mapped),
   }
   return (
     <>

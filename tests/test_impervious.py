@@ -1,12 +1,13 @@
 import csv
 import io
+import json
 from dataclasses import replace
 
 import numpy as np
 import pytest
 from rasterio.io import MemoryFile
 
-from lit_core import export
+from lit_core import cli, export
 from lit_core.analysis.impervious import analyze_built_type, analyze_impervious
 from lit_core.analysis.land_cover import aoi_mask
 from lit_core.contracts import ProfileRequest
@@ -86,3 +87,13 @@ def test_type_and_percentage_must_be_the_same_year():
     with pytest.raises(ValueError):
         pair = percent_raster(LATE, 2024, BUILT_TYPE_LEGEND), percent_raster(LATE, 2025)
         analyze_built_type([pair], AREA)
+
+
+def test_cli_finishes_when_the_requested_year_has_no_map(engine, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "LandscapeEngine", lambda *_: engine)
+    boundary = tmp_path / "area.geojson"
+    boundary.write_text(json.dumps(SQUARE))
+    out = tmp_path / "out"
+    assert cli.main([str(boundary), "--year", "1950", "--out", str(out)]) == 0
+    assert (out / "profile.json").exists()
+    assert not (out / "impervious.tif").exists()
