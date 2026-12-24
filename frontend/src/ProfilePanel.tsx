@@ -110,7 +110,7 @@ function Change({ result, acres, onShowMap }: ChangeProps) {
   return (
     <>
       <p>
-        {percent(level.changed_percent)} of this area changed{' '}
+        {percent(level.changed_percent)} of the compared area changed{' '}
         {detailed ? 'land cover class' : 'between broad groups'}. On the map, changed pixels show
         their {result.end_year} class color.
       </p>

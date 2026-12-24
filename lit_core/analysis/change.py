@@ -154,7 +154,7 @@ def analyze_change(
         method=(
             f"The {before.year} and {after.year} maps were compared pixel by pixel on their shared "
             f"native grid ({after.crs}, equal-area) without resampling. Only pixels with data in "
-            "both years count. A pixel that changed and changed back between these years counts "
+            "both years count, and percentages are shares of that compared area. A pixel that changed and changed back between these years counts "
             "as unchanged. Broad groups combine related classes, such as the four Developed "
             "classes."
         ),
