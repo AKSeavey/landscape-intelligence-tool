@@ -192,7 +192,7 @@ export function App() {
     setCropping(false)
     setSaving(true)
     setError('')
-    const visible = profile && layer !== 'none' ? layer : null
+    const visible = profile && layer !== 'none' && profile[layer].result ? layer : null
     const divider = position * map.getCanvas().clientWidth
     const right = rect ? rect.x + rect.width : Infinity
     const shownYears = !swipe
