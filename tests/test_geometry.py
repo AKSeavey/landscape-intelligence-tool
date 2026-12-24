@@ -1,6 +1,8 @@
 import math
 
 import pytest
+import shapely
+from shapely.geometry import mapping
 
 from lit_core.errors import InvalidAOIError
 from lit_core.geometry import build_aoi, parse_kml, parse_upload
@@ -96,3 +98,39 @@ def test_detailed_simple_outline_is_accepted():
     turns = [2 * math.pi * i / 9_000 for i in range(9_000)]
     ring = [[-106 + 0.1 * math.cos(t), 35 + 0.1 * math.sin(t)] for t in turns]
     assert not build_aoi({"type": "Polygon", "coordinates": [[*ring, ring[0]]]}).warnings
+
+
+def test_polygons_inside_collections_are_kept():
+    def box(w):
+        return mapping(shapely.box(w, 35, w + 0.01, 35.01))
+
+    point = {"type": "Point", "coordinates": [-106.6, 35.1]}
+    group = {"type": "GeometryCollection", "geometries": [point, box(-106.5)]}
+    features = [{"type": "Feature", "geometry": g} for g in (box(-106.6), group)]
+    aoi = build_aoi({"type": "FeatureCollection", "features": features})
+    assert len(aoi.geometry["coordinates"]) == 2
+    assert build_aoi(group).area_ha == pytest.approx(aoi.area_ha / 2, rel=1e-6)
+
+
+@pytest.mark.parametrize("triangles", [False, True])
+def test_adjacent_parcels_are_merged(triangles):
+    n = 34 if triangles else 44
+    x, y = [-106.6 + i * 0.001 for i in range(n + 1)], [35 + i * 0.001 for i in range(n + 1)]
+    parcels = []
+    for i in range(n):
+        for j in range(n):
+            a, b = (x[i], y[j]), (x[i + 1], y[j])
+            c, d = (x[i + 1], y[j + 1]), (x[i], y[j + 1])
+            rings = [[a, b, c, a], [a, c, d, a]] if triangles else [[a, b, c, d, a]]
+            parcels += [[r] for r in rings]
+    as_features = [
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": p}} for p in parcels
+    ]
+    whole = build_aoi(mapping(shapely.box(x[0], y[0], x[-1], y[-1])))
+    for data in (
+        {"type": "MultiPolygon", "coordinates": parcels},
+        {"type": "FeatureCollection", "features": as_features},
+    ):
+        aoi = build_aoi(data)
+        assert aoi.area_ha == pytest.approx(whole.area_ha, rel=1e-5)
+        assert not aoi.warnings

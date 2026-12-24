@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import shapely
 from defusedxml import ElementTree
+from numpy.typing import NDArray
 from pyproj import CRS, Geod, Transformer
 from shapely.geometry import mapping, shape
 from shapely.geometry.base import BaseGeometry
@@ -49,38 +50,36 @@ def polygonal(geometry: BaseGeometry) -> BaseGeometry:
     return unary_union(parts) if parts else shapely.Polygon()
 
 
-def _is_area(feature: Any) -> bool:
-    geometry = feature.get("geometry") if isinstance(feature, dict) else None
-    return isinstance(geometry, dict) and geometry.get("type") in ("Polygon", "MultiPolygon")
-
-
-def _collect_polygons(data: Any) -> list[BaseGeometry]:
+def _collect_polygons(data: Any, nested: bool = False) -> list[BaseGeometry]:
+    """Return every polygon part. Points and lines inside a collection are ignored."""
     if not isinstance(data, dict):
+        if nested:
+            return []
         raise InvalidAOIError("GeoJSON must be an object.")
     kind = data.get("type")
-    if kind == "FeatureCollection":
-        return [g for f in data.get("features") or [] if _is_area(f) for g in _collect_polygons(f)]
     if kind == "Feature":
-        return _collect_polygons(data.get("geometry") or {})
+        return _collect_polygons(data.get("geometry") or {}, nested)
+    members = {"FeatureCollection": "features", "GeometryCollection": "geometries"}
+    if kind in members:
+        return [g for m in data.get(members[kind]) or [] for g in _collect_polygons(m, True)]
     if kind not in ("Polygon", "MultiPolygon"):
+        if nested:
+            return []
         raise InvalidAOIError(f"The area must be a Polygon or MultiPolygon, not {kind!r}.")
     try:
-        return [shapely.force_2d(shape(data))]
+        return list(shapely.get_parts(shapely.force_2d(shape(data))))
     except Exception as exc:
         raise InvalidAOIError("The polygon coordinates could not be read.") from exc
 
 
-def _check_crossings(polygons: list[BaseGeometry]) -> None:
-    """Reject outlines whose repair could need far more memory than their size suggests."""
-    segments = []
-    for ring in shapely.get_rings(polygons):
-        points = shapely.get_coordinates(ring)
-        segments.append(shapely.linestrings(np.stack([points[:-1], points[1:]], axis=1)))
-    if not segments:
-        return
-    lines = np.concatenate(segments)
+def _segments(polygons: list[BaseGeometry]) -> NDArray[np.float64]:
+    rings = [shapely.get_coordinates(r) for r in shapely.get_rings(polygons)]
+    return np.concatenate([np.hstack([r[:-1], r[1:]]) for r in rings])
+
+
+def _check_contacts(segments: NDArray[np.float64]) -> None:
+    lines = shapely.linestrings(segments.reshape(-1, 2, 2))
     tree = shapely.STRtree(lines)
-    # Neighboring segments and shared borders touch, so allow a few contacts per segment.
     remaining = 10 * len(lines) + MAX_CROSSINGS
     for start in range(0, len(lines), 100):
         remaining -= tree.query(lines[start : start + 100], predicate="intersects").shape[1]
@@ -88,12 +87,29 @@ def _check_crossings(polygons: list[BaseGeometry]) -> None:
             raise InvalidAOIError("The outline crosses itself too many times. Simplify it.")
 
 
+def _check_crossings(polygons: list[BaseGeometry]) -> None:
+    """Reject outlines whose repair or merge could need far more memory than their size suggests."""
+    for polygon in polygons:
+        if not polygon.is_valid:
+            _check_contacts(_segments([polygon]))
+    # Neighboring parcels repeat their shared borders, so count each border once.
+    segments = _segments(polygons)
+    backwards = (segments[:, 0] > segments[:, 2]) | (
+        (segments[:, 0] == segments[:, 2]) & (segments[:, 1] > segments[:, 3])
+    )
+    segments[backwards] = segments[backwards][:, [2, 3, 0, 1]]
+    _check_contacts(np.unique(segments, axis=0))
+
+
 def build_aoi(geojson: dict[str, Any], name: str = "Untitled area") -> AOI:
     """Validate any GeoJSON polygon input and return a normalized AOI."""
     crs = geojson.get("crs") if isinstance(geojson, dict) else None
     if crs and not any(k in json.dumps(crs) for k in ("CRS84", "4326")):
         raise InvalidAOIError("GeoJSON must use longitude/latitude (WGS 84) coordinates.")
-    polygons = _collect_polygons(geojson)
+    try:
+        polygons = _collect_polygons(geojson)
+    except RecursionError as exc:
+        raise InvalidAOIError("The GeoJSON is nested too deeply.") from exc
     if not polygons:
         raise InvalidAOIError("No polygon was found.")
     if sum(shapely.get_num_coordinates(p) for p in polygons) > MAX_VERTICES:
