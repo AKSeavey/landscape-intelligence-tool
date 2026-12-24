@@ -71,6 +71,7 @@ table { width: 100%; border-collapse: collapse; font-size: .925rem; }
 th { font-weight: 500; color: var(--muted); text-align: left; }
 th, td { padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .n { text-align: right; padding-left: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.groups { margin-bottom: 1rem; }
 .regions li { display: flex; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: .925rem; }
 .regions div { flex: 1; min-width: 0; }
 .regions .swatch { margin-top: .25rem; }

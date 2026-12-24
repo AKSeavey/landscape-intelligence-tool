@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 import httpx
@@ -6,6 +7,7 @@ import pytest
 from rasterio.io import MemoryFile
 
 from lit_core import export
+from lit_core.cli import main
 from lit_core.contracts import ProfileRequest
 from lit_core.errors import LITError, PolicyError, ProviderError
 from lit_core.geometry import build_aoi
@@ -147,3 +149,38 @@ def test_geotiff_export_matches_statistics(engine):
 def test_csv_escapes_formulas(engine):
     request = REQUEST.model_copy(update={"name": "=HYPERLINK(1)"})
     assert ",'=HYPERLINK(1)," in export.to_csv(engine.characterize(request))
+
+
+def test_parent_levels_are_totalled(make_client):
+    def one_biome(request):
+        response = respond(request)
+        if request.url.host != "data-gis.unep-wcmc.org":
+            return response
+        features = response.json()["features"]
+        for feature in features:
+            feature["properties"]["biome_name"] = "Shared biome"
+        return httpx.Response(200, json={"features": features})
+
+    profile = LandscapeEngine(make_client(one_biome)).characterize(REQUEST)
+    biomes = profile.biomes.result
+    assert len(biomes.regions) == 2
+    assert [(g.level, g.name) for g in biomes.groups] == [("Biome", "Shared biome")]
+    assert biomes.groups[0].percent == pytest.approx(100)
+    assert profile.ecoregions.result.groups[0].name == "22 Test Plateau"
+
+
+def test_earlier_repair_is_recorded_in_the_profile(engine):
+    profile = engine.characterize(REQUEST.model_copy(update={"boundary_repaired": True}))
+    assert profile.aoi.warnings and profile.aoi.warnings[0] in export.to_html(profile)
+    assert profile.id != engine.characterize(REQUEST).id
+
+
+def test_cli_removes_a_stale_raster(engine, tmp_path, monkeypatch):
+    aoi, out = tmp_path / "far.geojson", tmp_path / "out"
+    aoi.write_text(json.dumps(_box(10, 50, 10.05, 50.05)))
+    out.mkdir()
+    (out / "land_cover.tif").write_bytes(b"old")
+    monkeypatch.setattr("lit_core.cli.LandscapeEngine", lambda: engine)
+    monkeypatch.setattr("sys.argv", ["lit", "--aoi", str(aoi), "--out", str(out)])
+    assert main() == 0
+    assert (out / "profile.json").exists() and not (out / "land_cover.tif").exists()

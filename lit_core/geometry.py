@@ -4,6 +4,7 @@ import json
 import math
 from typing import Any
 
+import numpy as np
 import shapely
 from defusedxml import ElementTree
 from pyproj import CRS, Geod, Transformer
@@ -19,6 +20,8 @@ MAX_AREA_HA = 250_000
 MIN_AREA_HA = 0.1
 MAX_BBOX_AREA_HA = 1_000_000
 MAX_VERTICES = 10_000
+MAX_CROSSINGS = 20_000
+REPAIR_WARNING = "The polygon crossed itself and was repaired. Check the outline."
 
 _GEOD = Geod(ellps="WGS84")
 
@@ -46,12 +49,17 @@ def polygonal(geometry: BaseGeometry) -> BaseGeometry:
     return unary_union(parts) if parts else shapely.Polygon()
 
 
+def _is_area(feature: Any) -> bool:
+    geometry = feature.get("geometry") if isinstance(feature, dict) else None
+    return isinstance(geometry, dict) and geometry.get("type") in ("Polygon", "MultiPolygon")
+
+
 def _collect_polygons(data: Any) -> list[BaseGeometry]:
     if not isinstance(data, dict):
         raise InvalidAOIError("GeoJSON must be an object.")
     kind = data.get("type")
     if kind == "FeatureCollection":
-        return [g for f in data.get("features") or [] for g in _collect_polygons(f)]
+        return [g for f in data.get("features") or [] if _is_area(f) for g in _collect_polygons(f)]
     if kind == "Feature":
         return _collect_polygons(data.get("geometry") or {})
     if kind not in ("Polygon", "MultiPolygon"):
@@ -60,6 +68,24 @@ def _collect_polygons(data: Any) -> list[BaseGeometry]:
         return [shapely.force_2d(shape(data))]
     except Exception as exc:
         raise InvalidAOIError("The polygon coordinates could not be read.") from exc
+
+
+def _check_crossings(polygons: list[BaseGeometry]) -> None:
+    """Reject outlines whose repair could need far more memory than their size suggests."""
+    segments = []
+    for ring in shapely.get_rings(polygons):
+        points = shapely.get_coordinates(ring)
+        segments.append(shapely.linestrings(np.stack([points[:-1], points[1:]], axis=1)))
+    if not segments:
+        return
+    lines = np.concatenate(segments)
+    tree = shapely.STRtree(lines)
+    # Neighboring segments and shared borders touch, so allow a few contacts per segment.
+    remaining = 10 * len(lines) + MAX_CROSSINGS
+    for start in range(0, len(lines), 100):
+        remaining -= tree.query(lines[start : start + 100], predicate="intersects").shape[1]
+        if remaining < 0:
+            raise InvalidAOIError("The outline crosses itself too many times. Simplify it.")
 
 
 def build_aoi(geojson: dict[str, Any], name: str = "Untitled area") -> AOI:
@@ -79,9 +105,10 @@ def build_aoi(geojson: dict[str, Any], name: str = "Untitled area") -> AOI:
         if w < -180 or e > 180 or s < -90 or n > 90:
             raise InvalidAOIError("Coordinates must be longitude/latitude in degrees.")
 
+    _check_crossings(polygons)
     warnings = []
     if not all(p.is_valid for p in polygons):
-        warnings.append("The polygon crossed itself and was repaired. Check the outline.")
+        warnings.append(REPAIR_WARNING)
     geometry = polygonal(unary_union([polygonal(shapely.make_valid(p)) for p in polygons]))
     if geometry.is_empty:
         raise InvalidAOIError("The polygon has no area.")

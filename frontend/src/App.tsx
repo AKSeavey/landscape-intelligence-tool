@@ -22,7 +22,7 @@ const isoDay = (daysAgo: number) =>
 
 const LAYERS: [Layer, string][] = [
   ['land_cover', 'Land cover'],
-  ['biomes', 'Biomes'],
+  ['biomes', 'Biomes and ecoregions'],
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
 ]

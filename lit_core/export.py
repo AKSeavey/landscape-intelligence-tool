@@ -21,7 +21,7 @@ from lit_core.providers.base import CategoricalRaster
 
 MODULES = {
     "land_cover": "Land cover",
-    "biomes": "Biomes",
+    "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
     "landsat": "Landsat scenes",
@@ -66,6 +66,9 @@ def to_csv(profile: LandscapeProfile) -> str:
             row("land_cover", "class", c.code, c.name, round(c.percent, 2), "percent")
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
+            for g in ecology.groups:
+                row(module, g.level, "", g.name, round(g.area_ha, 2), "ha")
+                row(module, g.level, "", g.name, round(g.percent, 2), "percent")
             for r in ecology.regions:
                 row(module, r.system, r.code, r.name, round(r.area_ha, 2), "ha")
                 row(module, r.system, r.code, r.name, round(r.percent, 2), "percent")

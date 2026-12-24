@@ -7,7 +7,7 @@ import shapely
 from shapely.geometry import box, mapping, shape
 from shapely.ops import unary_union
 
-from lit_core.contracts import AOI, EcologyResult, EcoregionOverlap
+from lit_core.contracts import AOI, EcologyGroup, EcologyResult, EcoregionOverlap
 from lit_core.errors import CoverageError
 from lit_core.geometry import equal_area_crs, polygonal, project
 from lit_core.providers.ecoregions import Region, RegionSet
@@ -47,12 +47,22 @@ def analyze_ecology(region_set: RegionSet, aoi: AOI) -> EcologyResult:
         raise CoverageError(f"No {region_set.system} region overlaps this area.")
     overlaps.sort(key=lambda o: (-o.area_ha, o.code))
 
+    level = region_set.group_level
+    totals: dict[str, float] = defaultdict(float)
+    for overlap in overlaps:
+        totals[overlap.hierarchy[level]] += overlap.area_ha
+    groups = [
+        EcologyGroup(level=level, name=name, area_ha=area, percent=area * 10_000 / total * 100)
+        for name, area in sorted(totals.items(), key=lambda t: (-t[1], t[0]))
+    ]
+
     unmapped = max(0.0, 100 - sum(o.percent for o in overlaps))
     warnings = []
     if unmapped > 0.05:
         warnings.append(f"{unmapped:.1f}% of this area has no mapped region.")
     return EcologyResult(
         system=region_set.system,
+        groups=groups,
         regions=overlaps,
         unmapped_percent=unmapped,
         method=(

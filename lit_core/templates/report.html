@@ -39,7 +39,8 @@
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>
 <div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>
-{% for r in m.result.regions %}<tr><td>{{ r.name }}</td><td>{% for k, v in r.hierarchy.items() %}{{ k }}: {{ v }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td class="n">{{ "{:,.0f}".format(r.area_ha) }}</td><td class="n">{{ "%.1f"|format(r.percent) }}%</td></tr>
+{% for g in m.result.groups %}<tr><td><strong>{{ g.name }}</strong></td><td>{{ g.level }} total</td><td class="n">{{ "{:,.0f}".format(g.area_ha) }}</td><td class="n">{{ "%.1f"|format(g.percent) }}%</td></tr>
+{% endfor %}{% for r in m.result.regions %}<tr><td>{{ r.name }}</td><td>{% for k, v in r.hierarchy.items() %}{{ k }}: {{ v }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td class="n">{{ "{:,.0f}".format(r.area_ha) }}</td><td class="n">{{ "%.1f"|format(r.percent) }}%</td></tr>
 {% endfor %}</tbody></table></div>
 {% else %}
 <p>{{ m.result.scenes|length }}{% if m.result.truncated %} or more{% endif %} scenes from {{ m.result.start }} to {{ m.result.end }} with at most {{ "%g"|format(m.result.max_cloud_percent) }}% cloud.{% if m.result.scenes|length > 10 %} The 10 most recent are listed.{% endif %}</p>

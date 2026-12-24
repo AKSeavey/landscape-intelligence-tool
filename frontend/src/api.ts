@@ -43,6 +43,7 @@ export interface LandCover {
 
 export interface Ecology {
   system: string
+  groups: { level: string; name: string; area_ha: number; percent: number }[]
   regions: {
     code: string
     name: string
@@ -147,7 +148,16 @@ export async function uploadArea(file: File): Promise<AOI> {
 }
 
 export const createProfile = (aoi: AOI, options: ProfileOptions, signal: AbortSignal) =>
-  post<Profile>('/api/profiles', { geometry: aoi.geometry, name: aoi.name, ...options }, signal)
+  post<Profile>(
+    '/api/profiles',
+    {
+      geometry: aoi.geometry,
+      name: aoi.name,
+      boundary_repaired: aoi.warnings.length > 0,
+      ...options,
+    },
+    signal,
+  )
 
 export type Corners = [[number, number], [number, number], [number, number], [number, number]]
 

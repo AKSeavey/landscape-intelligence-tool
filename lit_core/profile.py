@@ -24,7 +24,7 @@ from lit_core.contracts import (
     SourceRef,
 )
 from lit_core.errors import CoverageError, LITError
-from lit_core.geometry import build_aoi
+from lit_core.geometry import REPAIR_WARNING, build_aoi
 from lit_core.http import DataClient
 from lit_core.providers.base import CategoricalRaster, LandCoverProvider
 from lit_core.providers.ecoregions import EPAProvider, ResolveProvider
@@ -100,6 +100,8 @@ class LandscapeEngine:
 
     def characterize(self, request: ProfileRequest) -> LandscapeProfile:
         aoi = build_aoi(request.geometry, request.name)
+        if request.boundary_repaired and REPAIR_WARNING not in aoi.warnings:
+            aoi.warnings.append(REPAIR_WARNING)
         params = self.resolve_parameters(request)
 
         def land_cover() -> tuple[LandCoverResult, SourceRef]:
@@ -150,5 +152,5 @@ class LandscapeEngine:
 
 def profile_id(aoi: AOI, params: ResolvedParameters) -> str:
     """Same area, parameters and version always give the same ID."""
-    inputs = [__version__, aoi.name, aoi.geometry, params.model_dump(mode="json")]
+    inputs = [__version__, aoi.name, aoi.geometry, aoi.warnings, params.model_dump(mode="json")]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]

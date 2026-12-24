@@ -76,8 +76,18 @@ class EcoregionOverlap(Contract):
     geometry: dict[str, Any]
 
 
+class EcologyGroup(Contract):
+    """Total for a parent level, such as a biome holding several ecoregions."""
+
+    level: str
+    name: str
+    area_ha: float
+    percent: float
+
+
 class EcologyResult(Contract):
     system: Literal["RESOLVE 2017", "EPA Level IV"]
+    groups: list[EcologyGroup]
     regions: list[EcoregionOverlap]
     unmapped_percent: float
     method: str
@@ -118,6 +128,9 @@ class ModuleOutcome(Contract, Generic[T]):
 class ProfileRequest(Contract):
     geometry: dict[str, Any]
     name: str = Field("Untitled area", min_length=1, max_length=120)
+    boundary_repaired: bool = Field(
+        False, description="Set when the geometry was already repaired by LIT"
+    )
     land_cover_year: int | None = Field(None, description="Defaults to the latest year")
     imagery_start: date | None = None
     imagery_end: date | None = None

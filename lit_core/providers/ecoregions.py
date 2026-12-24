@@ -26,12 +26,14 @@ class Region:
 @dataclass(frozen=True)
 class RegionSet:
     system: System
+    group_level: str
     regions: list[Region]
     source: SourceRef
 
 
 class _ArcGISProvider:
     system: System
+    group_level: str
     url: str
     fields: str
     source: SourceRef
@@ -70,11 +72,12 @@ class _ArcGISProvider:
             raise ProviderError(message) from exc
         if not regions:
             raise CoverageError(self.outside)
-        return RegionSet(self.system, regions, cite(self.source, fetched))
+        return RegionSet(self.system, self.group_level, regions, cite(self.source, fetched))
 
 
 class ResolveProvider(_ArcGISProvider):
     system = "RESOLVE 2017"
+    group_level = "Biome"
     url = (
         "https://data-gis.unep-wcmc.org/server/rest/services/"
         "Bio-geographicalRegions/Resolve_Ecoregions/FeatureServer/0"
@@ -90,6 +93,7 @@ class ResolveProvider(_ArcGISProvider):
 
 class EPAProvider(_ArcGISProvider):
     system = "EPA Level IV"
+    group_level = "Level III"
     url = (
         "https://geodata.epa.gov/arcgis/rest/services/ORD/"
         "USEPA_Ecoregions_Level_III_and_IV/MapServer/7"

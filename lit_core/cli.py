@@ -39,6 +39,7 @@ def main() -> int:
             "html": export.to_html,
         }.items():
             (args.out / f"profile.{suffix}").write_text(render(profile), encoding="utf-8")
+        (args.out / "land_cover.tif").unlink(missing_ok=True)
         if profile.land_cover.result:
             raster = engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
             (args.out / "land_cover.tif").write_bytes(export.to_geotiff(raster, profile.aoi))

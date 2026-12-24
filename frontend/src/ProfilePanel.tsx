@@ -104,6 +104,22 @@ function Regions({ result }: { result: Ecology }) {
           percent: r.percent,
         }))}
       />
+      <table className="groups">
+        <thead>
+          <tr>
+            <th scope="col">{result.groups[0].level}</th>
+            <th scope="col" className="n">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.groups.map((g) => (
+            <tr key={g.name}>
+              <td>{g.name}</td>
+              <td className="n">{percent(g.percent)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <ul className="regions">
         {result.regions.map((r, i) => (
           <li key={r.code}>
@@ -215,7 +231,7 @@ export function ProfilePanel({ profile, scene, onScene }: Props) {
           </>
         )}
       </Module>
-      <Module title="Biomes" outcome={profile.biomes}>
+      <Module title="Biomes and ecoregions" outcome={profile.biomes}>
         {(result) => <Regions result={result} />}
       </Module>
       <Module title="EPA ecoregions" outcome={profile.ecoregions}>

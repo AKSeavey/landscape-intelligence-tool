@@ -73,3 +73,26 @@ def test_kml_keeps_holes():
 def test_bad_uploads_are_rejected(name, content):
     with pytest.raises(InvalidAOIError):
         parse_upload(name, content)
+
+
+def test_markers_beside_a_boundary_are_ignored():
+    marker = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-106.6, 35.1]}}
+    boundary = {"type": "Feature", "geometry": SQUARE}
+    mixed = {"type": "FeatureCollection", "features": [marker, boundary]}
+    assert build_aoi(mixed) == build_aoi(SQUARE)
+    with pytest.raises(InvalidAOIError):
+        build_aoi({"type": "FeatureCollection", "features": [marker]})
+
+
+def test_outlines_with_extreme_crossings_are_rejected_before_repair():
+    n = 9_001
+    turns = [2 * math.pi * (n // 2) * i / n for i in range(n)]
+    ring = [[-106 + 0.1 * math.cos(t), 35 + 0.1 * math.sin(t)] for t in turns]
+    with pytest.raises(InvalidAOIError, match="too many times"):
+        build_aoi({"type": "Polygon", "coordinates": [[*ring, ring[0]]]})
+
+
+def test_detailed_simple_outline_is_accepted():
+    turns = [2 * math.pi * i / 9_000 for i in range(9_000)]
+    ring = [[-106 + 0.1 * math.cos(t), 35 + 0.1 * math.sin(t)] for t in turns]
+    assert not build_aoi({"type": "Polygon", "coordinates": [[*ring, ring[0]]]}).warnings
