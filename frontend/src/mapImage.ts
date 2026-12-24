@@ -57,8 +57,9 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
 
 function drawScale(ctx: CanvasRenderingContext2D, map: MapLibre, crop: Rect) {
   const y = crop.y + crop.height / 2
-  const meters = map.unproject([crop.x, y]).distanceTo(map.unproject([crop.x + crop.width, y]))
-  const perPixel = meters / crop.width
+  const x = crop.x + crop.width / 2
+  // Measure a short span: the shortest route between far edges can cross the other way.
+  const perPixel = map.unproject([x - 5, y]).distanceTo(map.unproject([x + 5, y])) / 10
   const target = Math.min(140, crop.width / 3) * perPixel
   const power = 10 ** Math.floor(Math.log10(target))
   const length = [5, 2, 1].map((n) => n * power).find((n) => n <= target)!
