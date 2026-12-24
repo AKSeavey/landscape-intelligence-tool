@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ p.aoi.name }} - Landscape Intelligence Profile</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #17211b; max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.9rem; line-height: 1.15; margin: 0 0 .25rem; }
+  h2 { font-size: 1.25rem; margin: 2.5rem 0 .5rem; border-top: 1px solid #c9d0ca; padding-top: 1rem; }
+  h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; padding: .35rem .5rem .35rem 0; border-bottom: 1px solid #e3e7e3; vertical-align: top; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .swatch { display: inline-block; width: .8rem; height: .8rem; margin-right: .5rem; border: 1px solid #0003; vertical-align: -1px; }
+  .muted { color: #55605a; font-size: .92rem; }
+  .bar { display: flex; height: 1.5rem; margin: .75rem 0 1rem; }
+  .scroll { overflow-x: auto; }
+  a { color: #1a5a86; overflow-wrap: anywhere; }
+  @media print { body { padding: 0; } h2 { break-after: avoid; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<h1>{{ p.aoi.name }}</h1>
+<p class="muted">Landscape Intelligence Profile {{ p.id }}, generated {{ p.generated_at.strftime("%Y-%m-%d %H:%M UTC") }} with LIT {{ p.lit_version }}</p>
+<p>{{ "{:,.1f}".format(p.aoi.area_ha) }} ha ({{ "{:,.1f}".format(p.aoi.area_acres) }} acres), centered at {{ "%.4f"|format(p.aoi.centroid[1]) }}, {{ "%.4f"|format(p.aoi.centroid[0]) }}.</p>
+<p><strong>{{ p.disclaimer }}</strong></p>
+{% for w in p.aoi.warnings %}<p>{{ w }}</p>{% endfor %}
+
+{% for key, title, m in modules %}
+<h2>{{ title }}</h2>
+{% if m.status != "ok" %}<p>Not available. {{ m.message }}</p>
+{% elif key == "land_cover" %}
+<p>Observed land cover in {{ m.result.year }}.</p>
+<div class="bar">{% for c in m.result.classes %}<span style="background:{{ c.color }};width:{{ c.percent }}%"></span>{% endfor %}</div>
+<div class="scroll"><table><thead><tr><th>Class</th><th class="n">Hectares</th><th class="n">Acres</th><th class="n">Share</th></tr></thead><tbody>
+{% for c in m.result.classes %}<tr><td><span class="swatch" style="background:{{ c.color }}"></span>{{ c.name }} ({{ c.code }})</td><td class="n">{{ "{:,.1f}".format(c.area_ha) }}</td><td class="n">{{ "{:,.1f}".format(c.area_acres) }}</td><td class="n">{{ "<0.1" if c.percent < 0.05 else "%.1f"|format(c.percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% elif key in ("biomes", "ecoregions") %}
+<p>Mapped ecological context, not observed conditions.</p>
+<div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>
+{% for r in m.result.regions %}<tr><td>{{ r.name }}</td><td>{% for k, v in r.hierarchy.items() %}{{ k }}: {{ v }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td class="n">{{ "{:,.0f}".format(r.area_ha) }}</td><td class="n">{{ "%.1f"|format(r.percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}
+<p>{{ m.result.scenes|length }}{% if m.result.truncated %} or more{% endif %} scenes from {{ m.result.start }} to {{ m.result.end }} with at most {{ "%g"|format(m.result.max_cloud_percent) }}% cloud.{% if m.result.scenes|length > 10 %} The 10 most recent are listed.{% endif %}</p>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Scene</th><th class="n">Cloud</th><th class="n">Area covered</th></tr></thead><tbody>
+{% for s in m.result.scenes[:10] %}<tr><td>{{ s.acquired_at.strftime("%Y-%m-%d") }}</td><td><a href="{{ s.stac_url }}">{{ s.id }}</a></td><td class="n">{{ "%.1f%%"|format(s.cloud_cover_percent) if s.cloud_cover_percent is not none else "Unknown" }}</td><td class="n">{{ "%.0f"|format(s.aoi_coverage_percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+{% if m.result %}
+{% for w in m.result.warnings|default([]) %}<p>{{ w }}</p>{% endfor %}
+<p class="muted">Method: {{ m.result.method }}</p>
+{% endif %}
+{% endfor %}
+
+<h2>Not assessed</h2>
+<p>{{ p.not_assessed|join(", ") }}.</p>
+
+<h2>Sources and limitations</h2>
+{% for key, title, m in modules %}{% for s in m.sources %}
+<h3>{{ s.title }}</h3>
+<p class="muted">{{ s.publisher }}. {{ s.version }}. Vintage: {{ s.vintage }}. Resolution: {{ s.resolution }}. License: {{ s.license }}. {% if s.accessed_at %}Retrieved {{ s.accessed_at.strftime("%Y-%m-%d") }}. {% endif %}{{ s.attribution }}. <a href="{{ s.landing_page }}">Dataset page</a></p>
+<ul class="muted">{% for l in s.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+{% endfor %}{% endfor %}
+</body>
+</html>

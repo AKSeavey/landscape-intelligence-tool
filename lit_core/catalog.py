@@ -1,0 +1,87 @@
+"""Verified dataset metadata. Providers attach these records to every result."""
+
+from lit_core.contracts import SourceRef
+
+ANNUAL_NLCD = SourceRef(
+    id="annual-nlcd",
+    title="Annual National Land Cover Database: Land Cover",
+    publisher="U.S. Geological Survey / MRLC Consortium",
+    version="Collection 1 (the service does not report a minor version)",
+    vintage="Annual, 1985 onward",
+    resolution="30 m",
+    landing_page="https://www.mrlc.gov/data/project/annual-nlcd",
+    license="U.S. public domain",
+    attribution="U.S. Geological Survey, Annual NLCD Collection 1",
+    limitations=[
+        "Covers the conterminous United States only in this version of LIT.",
+        "Each 30 m pixel holds one dominant class. Narrow features such as ditches, "
+        "hedgerows and strips of riparian woodland can be missed.",
+        "Classes are modeled from Landsat and contain classification error. "
+        "Verify in the field before making site decisions.",
+    ],
+)
+
+RESOLVE = SourceRef(
+    id="resolve-ecoregions-2017",
+    title="RESOLVE Terrestrial Ecoregions 2017",
+    publisher="RESOLVE (service hosted by UNEP-WCMC)",
+    version="2017",
+    vintage="2017",
+    resolution="Global-scale polygons",
+    landing_page="https://ecoregions.appspot.com/",
+    license="CC BY 4.0",
+    attribution="Dinerstein et al. (2017), BioScience 67(6), 534-545, "
+    "https://doi.org/10.1093/biosci/bix014",
+    limitations=[
+        "Drawn for global analysis. A boundary can be off by kilometers at site scale.",
+        "Describes potential ecological context, not the vegetation or species present today.",
+    ],
+)
+
+EPA_ECOREGIONS = SourceRef(
+    id="epa-ecoregions-l4",
+    title="Level III and IV Ecoregions of the United States",
+    publisher="U.S. Environmental Protection Agency",
+    version="December 2011 service layer",
+    vintage="2011",
+    resolution="Compiled at 1:250,000",
+    landing_page="https://www.epa.gov/eco-research/ecoregions",
+    license="U.S. public domain",
+    attribution="U.S. EPA Office of Research and Development",
+    limitations=[
+        "Compiled at 1:250,000. Boundaries represent gradual transitions, not sharp edges.",
+        "Describes ecological context, not the vegetation or species present today.",
+    ],
+)
+
+SENTINEL2 = SourceRef(
+    id="sentinel-2-l2a",
+    title="Sentinel-2 Level-2A surface reflectance",
+    publisher="European Union / ESA Copernicus (catalog: Element 84 Earth Search)",
+    version="STAC collection sentinel-2-l2a",
+    vintage="See scene dates",
+    resolution="10-60 m by band",
+    landing_page="https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a",
+    license="Copernicus Sentinel data terms (free, full and open)",
+    attribution="Contains modified Copernicus Sentinel data",
+    limitations=[
+        "Cloud cover is reported for the whole scene, not for the area of interest.",
+    ],
+)
+
+LANDSAT = SourceRef(
+    id="landsat-c2-l2",
+    title="Landsat Collection 2 Level-2",
+    publisher="U.S. Geological Survey (catalog: Microsoft Planetary Computer)",
+    version="STAC collection landsat-c2-l2",
+    vintage="See scene dates",
+    resolution="30 m",
+    landing_page="https://planetarycomputer.microsoft.com/dataset/landsat-c2-l2",
+    license="U.S. public domain",
+    attribution="Landsat imagery courtesy of the U.S. Geological Survey",
+    limitations=[
+        "Cloud cover is reported for the whole scene, not for the area of interest.",
+    ],
+)
+
+CATALOG = [ANNUAL_NLCD, RESOLVE, EPA_ECOREGIONS, SENTINEL2, LANDSAT]

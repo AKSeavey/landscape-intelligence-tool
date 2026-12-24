@@ -1,0 +1,158 @@
+import type { Geometry } from 'geojson'
+
+export interface AOI {
+  name: string
+  geometry: Geometry
+  bbox: [number, number, number, number]
+  centroid: [number, number]
+  area_ha: number
+  area_acres: number
+  warnings: string[]
+}
+
+export interface Source {
+  id: string
+  title: string
+  publisher: string
+  version: string
+  vintage: string
+  resolution: string
+  landing_page: string
+  license: string
+  attribution: string
+  limitations: string[]
+  request_urls: string[]
+  accessed_at: string | null
+}
+
+export interface LandCover {
+  classification_system: string
+  year: number
+  classes: {
+    code: number
+    name: string
+    color: string
+    area_ha: number
+    area_acres: number
+    percent: number
+  }[]
+  pixel_size_m: number
+  method: string
+  warnings: string[]
+}
+
+export interface Ecology {
+  system: string
+  regions: {
+    code: string
+    name: string
+    hierarchy: Record<string, string>
+    area_ha: number
+    percent: number
+    geometry: Geometry
+  }[]
+  method: string
+  warnings: string[]
+}
+
+export interface Scene {
+  id: string
+  platform: string
+  acquired_at: string
+  cloud_cover_percent: number | null
+  aoi_coverage_percent: number
+  preview_url: string | null
+  stac_url: string
+  footprint: Geometry
+}
+
+export interface Imagery {
+  start: string
+  end: string
+  max_cloud_percent: number
+  scenes: Scene[]
+  truncated: boolean
+  method: string
+}
+
+export interface Outcome<T> {
+  status: 'ok' | 'unavailable' | 'error'
+  message: string | null
+  result: T | null
+  sources: Source[]
+}
+
+export interface Profile {
+  id: string
+  generated_at: string
+  aoi: AOI
+  land_cover: Outcome<LandCover>
+  biomes: Outcome<Ecology>
+  ecoregions: Outcome<Ecology>
+  sentinel2: Outcome<Imagery>
+  landsat: Outcome<Imagery>
+  not_assessed: string[]
+  disclaimer: string
+}
+
+export interface DemoArea {
+  id: string
+  name: string
+  description: string
+  geometry: Geometry
+}
+
+export interface ProfileOptions {
+  land_cover_year: number | null
+  imagery_start: string
+  imagery_end: string
+  max_cloud_percent: number
+}
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(path, init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new Error('The LIT server is not reachable. Check that it is running.')
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    const detail = body?.detail
+    throw new Error(typeof detail === 'string' ? detail : 'The request was not valid.')
+  }
+  return response
+}
+
+async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const headers = { 'Content-Type': 'application/json' }
+  const init = { method: 'POST', headers, body: JSON.stringify(body), signal }
+  return (await request(path, init)).json()
+}
+
+export const getDemoAreas = async (): Promise<DemoArea[]> =>
+  (await request('/api/demo-areas')).json()
+
+export const getYears = async (): Promise<number[]> =>
+  (await request('/api/land-cover/years')).json()
+
+export const validateArea = (geometry: Geometry, name: string) =>
+  post<AOI>('/api/aoi', { geometry, name })
+
+export async function uploadArea(file: File): Promise<AOI> {
+  const body = new FormData()
+  body.append('file', file)
+  return (await request('/api/aoi/upload', { method: 'POST', body })).json()
+}
+
+export const createProfile = (aoi: AOI, options: ProfileOptions, signal: AbortSignal) =>
+  post<Profile>('/api/profiles', { geometry: aoi.geometry, name: aoi.name, ...options }, signal)
+
+export type Corners = [[number, number], [number, number], [number, number], [number, number]]
+
+export async function getLandCoverImage(id: string): Promise<{ url: string; corners: Corners }> {
+  const response = await request(`/api/profiles/${id}/land-cover.png`)
+  const corners = JSON.parse(response.headers.get('X-Corners')!)
+  return { url: URL.createObjectURL(await response.blob()), corners }
+}

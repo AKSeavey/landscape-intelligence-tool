@@ -1,0 +1,28 @@
+# Decision log
+
+## 1. Only free services, enforced in code (2026-12-23)
+All downloads go through `lit_core/http.py`, which accepts a fixed list of hosts and limits size and retries. A new dependency on a paid service cannot be added by accident.
+
+## 2. Annual NLCD from MRLC (2026-12-23)
+The USGS cloud bucket charges the requester. MRLC serves the same classification free of charge. Its WCS 2.0.1 service fails when a year is requested, so LIT uses WCS 1.0.0 for rasters.
+
+## 3. Landsat search through Planetary Computer (2026-12-23)
+Its catalog answers without an account. LIT currently reads scene records only, not pixels.
+
+## 4. Count NLCD pixels on their native grid (2026-12-23)
+NLCD is already in an equal-area projection. LIT requests whole native pixels and includes those whose centers fall inside the boundary. Class codes are never resampled for analysis. The map image is resampled with nearest neighbor for display only.
+
+## 5. Geodesic area for boundaries (2026-12-23)
+Boundary area is measured on the WGS 84 ellipsoid. Ecoregion overlap uses an equal-area projection centered on the boundary. Mapped land cover area can differ slightly from boundary area because it is a pixel count.
+
+## 6. Independent module results (2026-12-23)
+Public services fail at times. A profile reports what is missing and why, rather than failing as a whole.
+
+## 7. Files instead of a database (2026-12-23)
+Saved profiles are JSON files and downloads are cached on disk. A single-user local tool does not need a database server.
+
+## 8. MIT license (2026-12-23)
+A permissive license supports reuse by agencies, researchers and practitioners. The owner can change it before outside contributions arrive.
+
+## 9. One developer for the first milestone (2026-12-23)
+The contracts, providers and interface changed together, so splitting them would have added conflicts. Later modules are independent and can be built in parallel.
