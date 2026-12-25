@@ -64,9 +64,14 @@ class Terrain:
         return padded[1 + down : 1 + down + rows, 1 + right : 1 + right + cols]
 
     @cached_property
+    def known(self) -> NDArray[np.bool_]:
+        """Pixels in the AOI with an elevation."""
+        return aoi_mask(self.raster, self.aoi) & np.isfinite(self.raster.data)
+
+    @cached_property
     def inside(self) -> NDArray[np.bool_]:
-        """Pixels in the AOI with a value for every surface."""
-        return aoi_mask(self.raster, self.aoi) & np.isfinite(self.slope)
+        """Pixels in the AOI with a slope, which also needs all eight neighbors."""
+        return self.known & np.isfinite(self.slope)
 
     @cached_property
     def gradient(self) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
@@ -122,7 +127,7 @@ class Terrain:
     @cached_property
     def bands(self) -> tuple[float, int, int]:
         """Band height in meters, first band number and band count for the AOI."""
-        values = self.raster.data[self.inside]
+        values = self.raster.data[self.known]
         low, high = float(values.min()), float(values.max())
         sizes = (n * 10**p for p in range(4) for n in (1, 2, 5))
         for size in sizes:
@@ -176,8 +181,9 @@ def _spread(values: NDArray[np.float32]) -> Spread:
 
 def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> TerrainResult:
     terrain = Terrain(raster, aoi)
-    inside = terrain.inside
+    known, inside = terrain.known, terrain.inside
     total, wanted = int(inside.sum()), int(aoi_mask(raster, aoi).sum())
+    covered = int(known.sum()) / wanted if wanted else 0
     if wanted == 0:
         raise CoverageError(
             f"This area is too small: it contains no {terrain.pixel:g} m pixel center."
@@ -186,14 +192,16 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
         raise CoverageError("USGS 3DEP has no elevation data in this area.")
     pixel_ha = terrain.pixel**2 / 10_000
 
-    def classes(codes: NDArray, labels: list[tuple[str, str]]) -> list[TerrainClass]:
-        counts = np.bincount(codes[inside], minlength=len(labels))
+    def classes(
+        codes: NDArray, labels: list[tuple[str, str]], where: NDArray[np.bool_] = inside
+    ) -> list[TerrainClass]:
+        counts = np.bincount(codes[where], minlength=len(labels))
         return [
             TerrainClass(
                 name=name,
                 color=color,
                 area_ha=int(count) * pixel_ha,
-                percent=int(count) / total * 100,
+                percent=int(count) / int(counts.sum()) * 100,
             )
             for (name, color), count in zip(labels, counts, strict=True)
         ]
@@ -202,7 +210,7 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
     to_lonlat = Transformer.from_crs(raster.crs, "EPSG:4326", always_xy=True).transform
     points = [a.representative_point() for a in areas[:LISTED_PATCHES]]
     slope = terrain.slope[inside]
-    elevation = _spread(raster.data[inside])
+    elevation = _spread(raster.data[known])
 
     warnings = []
     if total < SMALL_SAMPLE_PIXELS:
@@ -210,8 +218,8 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
             f"Only {total} elevation pixels fall in this area. Treat percentages as rough "
             "estimates, and use a site survey for design."
         )
-    if total / wanted < 0.9995:
-        warnings.append(f"{100 - total / wanted * 100:.1f}% of this area has no elevation data.")
+    if covered < 0.9995:
+        warnings.append(f"{100 - covered * 100:.1f}% of this area has no elevation data.")
     if terrain.pixel > 10:
         warnings.append(
             "This area is large, so LIT used 30 m elevation. It smooths steep slopes more than "
@@ -219,10 +227,10 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
         )
     return TerrainResult(
         pixel_size_m=terrain.pixel,
-        coverage_percent=total / wanted * 100,
+        coverage_percent=covered * 100,
         elevation_m=elevation,
         relief_m=elevation.max - elevation.min,
-        elevation_bands=classes(terrain.band_codes, band_names(terrain)),
+        elevation_bands=classes(terrain.band_codes, band_names(terrain), known),
         slope_percent=_spread(slope),
         slope_degrees=_spread(np.degrees(np.arctan(slope / 100))),
         slope_classes=classes(terrain.slope_codes, [(n, c) for _, n, c in SLOPE_CLASSES]),
@@ -263,6 +271,7 @@ def terrain_map(
 ) -> CategoricalRaster:
     """One terrain layer as display classes."""
     terrain = Terrain(raster, aoi)
+    known = terrain.inside
     if layer == "slope":
         codes, labels = terrain.slope_codes, [(n, c) for _, n, c in SLOPE_CLASSES]
     elif layer == "aspect":
@@ -277,13 +286,15 @@ def terrain_map(
         codes = np.round(np.nan_to_num(terrain.hillshade) * 250)
         labels = [(f"{n}", _shaded("#ffffff", n / 250)) for n in range(251)]
     else:
-        shade = np.round(np.nan_to_num(terrain.hillshade) * (SHADES - 1)).astype(int)
+        known = terrain.known
+        level = math.sqrt(0.5)
+        shade = np.round(np.nan_to_num(terrain.hillshade, nan=level) * (SHADES - 1)).astype(int)
         codes = terrain.band_codes * SHADES + shade
         # Level ground has a light of 0.71 and keeps the legend color.
         light = [min(1.0, 0.35 + 0.92 * n / (SHADES - 1)) for n in range(SHADES)]
         labels = [(n, _shaded(c, v)) for n, c in band_names(terrain) for v in light]
     return CategoricalRaster(
-        data=np.where(terrain.inside, codes, NODATA).astype(np.uint8),
+        data=np.where(known, codes, NODATA).astype(np.uint8),
         transform=raster.transform,
         crs=raster.crs,
         nodata=NODATA,

@@ -289,8 +289,10 @@ def to_change_geotiff(before: CategoricalRaster, after: CategoricalRaster, aoi: 
 def to_terrain_geotiff(raster: ElevationRaster, aoi: AOI, surface: str) -> bytes:
     """Clipped elevation in meters or slope in percent."""
     terrain = Terrain(raster, aoi)
-    values = terrain.slope if surface == "slope" else raster.data
-    data = np.where(terrain.inside, values, NO_ELEVATION).astype(np.float32)
+    values, known = raster.data, terrain.known
+    if surface == "slope":
+        values, known = terrain.slope, terrain.inside
+    data = np.where(known, values, NO_ELEVATION).astype(np.float32)
     unit = "percent slope" if surface == "slope" else "meters, NAVD 88"
     return _cog(data, raster, NO_ELEVATION, {"surface": surface, "unit": unit})
 

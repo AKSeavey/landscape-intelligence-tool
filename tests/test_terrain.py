@@ -230,3 +230,19 @@ def test_small_flat_patch_inside_a_steep_ring_does_not_qualify():
     low = analyze_terrain(raster, aoi, 5).low_slope
     assert low.patch_count == 1
     assert (codes == 2).sum() / 100 == pytest.approx(low.patch_area_ha)
+
+
+def test_elevation_beside_a_gap_is_kept():
+    raster, aoi = surface(lambda e, n: 1500 + 0.1 * e)
+    raster.data.setflags(write=True)
+    raster.data[30, 30] = np.nan
+    raster.data[30, 31] = 1800
+    result = analyze_terrain(raster, aoi, 5)
+    assert result.elevation_m.max == 1800
+    assert sum(c.percent for c in result.elevation_bands) == pytest.approx(100)
+    assert result.coverage_percent == pytest.approx(100 - 100 / 2500, abs=0.01)
+    assert terrain_map(raster, aoi, "elevation", 5).data[30, 31] != NODATA
+    assert terrain_map(raster, aoi, "slope", 5).data[30, 31] == NODATA
+    with MemoryFile(export.to_terrain_geotiff(raster, aoi, "elevation")) as memory:
+        with memory.open() as dataset:
+            assert dataset.read(1).max() == 1800
