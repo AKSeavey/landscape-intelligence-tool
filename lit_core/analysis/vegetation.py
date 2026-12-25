@@ -108,8 +108,8 @@ def analyze_vegetation(image: Reflectance, aoi: AOI, scenes: list[SceneFiles]) -
     warnings = []
     if clear < 99.95:
         warnings.append(
-            f"Cloud, shadow or missing data hid {100 - clear:.1f}% of this area. "
-            "Shares describe the rest."
+            f"Cloud, shadow or missing data affects {100 - clear:.1f}% of this area. "
+            "Each index's shares describe the pixels that have a value for that index."
         )
     if count < SMALL_SAMPLE_PIXELS:
         warnings.append(

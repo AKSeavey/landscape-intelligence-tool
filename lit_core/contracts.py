@@ -223,7 +223,7 @@ class VegetationResult(Contract):
     observed: date
     scenes: list[SceneFiles]
     pixel_size_m: float
-    clear_percent: float = Field(description="Share of the area not hidden by cloud or gaps")
+    clear_percent: float = Field(description="Share of the area with a value for every index")
     ndvi: Spread
     ndvi_classes: list[TerrainClass]
     ndmi: Spread

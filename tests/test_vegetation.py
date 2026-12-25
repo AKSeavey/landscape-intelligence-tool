@@ -68,7 +68,7 @@ def test_clouds_are_left_out_and_reported(make_client):
     image, scenes = load(make_client(catalog(sentinel_item("CLOUDY"), half=["CLOUDY"])))
     result = analyze_vegetation(image, AREA, scenes)
     assert 20 < result.clear_percent < 80
-    assert "Shares describe the rest" in " ".join(result.warnings)
+    assert "pixels that have a value for that index" in " ".join(result.warnings)
     assert result.ndvi.median == pytest.approx(0.5, abs=1e-4)
 
 
