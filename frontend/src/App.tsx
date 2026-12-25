@@ -412,9 +412,9 @@ export function App() {
               Low slope up to (%)
               <input
                 type="number"
-                min="0.5"
+                min="0.01"
                 max="100"
-                step="0.5"
+                step="any"
                 required
                 value={Number.isNaN(options.low_slope_percent) ? '' : options.low_slope_percent}
                 onChange={(e) => update({ low_slope_percent: e.target.valueAsNumber })}
