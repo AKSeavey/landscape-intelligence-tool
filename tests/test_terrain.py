@@ -202,3 +202,12 @@ def test_areas_outside_the_united_states_send_no_request(make_client):
     germany = build_aoi(mapping(box(10, 50, 10.05, 50.05)))
     with pytest.raises(CoverageError, match="United States"):
         ElevationProvider(make_client(handler)).fetch(germany)
+
+
+def test_stretched_areas_are_refused_before_any_request(make_client):
+    def handler(request):
+        raise AssertionError("no request expected")
+
+    strip = build_aoi(mapping(box(-125, 40, -70, 40.01)))
+    with pytest.raises(CoverageError, match="spread out"):
+        ElevationProvider(make_client(handler)).fetch(strip)

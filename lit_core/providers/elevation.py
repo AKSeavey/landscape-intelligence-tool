@@ -23,6 +23,7 @@ URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/Imag
 NODATA = -999999
 FINE, COARSE = 10, 30
 MAX_FINE_PIXELS = 8_000_000
+MAX_PIXELS = 20_000_000
 TILE = 2000  # the service fails on images much larger than 3000 pixels a side
 WORKERS = 3
 MARGIN = 3  # extra pixels so slope is defined at the boundary
@@ -74,6 +75,8 @@ class ElevationProvider:
         top = (math.ceil(y1 / pixel) + MARGIN) * pixel
         width = math.ceil(x1 / pixel) + MARGIN - left // pixel
         height = top // pixel - math.floor(y0 / pixel) + MARGIN
+        if width * height > MAX_PIXELS:
+            raise CoverageError("This area is too spread out for terrain. Analyze its parts.")
 
         data = np.empty((height, width), np.float32)
         tiles = [(r, c) for r in range(0, height, TILE) for c in range(0, width, TILE)]
