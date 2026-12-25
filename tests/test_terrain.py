@@ -211,3 +211,22 @@ def test_stretched_areas_are_refused_before_any_request(make_client):
     strip = build_aoi(mapping(box(-125, 40, -70, 40.01)))
     with pytest.raises(CoverageError, match="spread out"):
         ElevationProvider(make_client(handler)).fetch(strip)
+
+
+def test_parcels_smaller_than_a_qualifying_patch():
+    raster, aoi = surface(lambda e, n: 1500 + 0.01 * e, size=8, inset=3)
+    low = analyze_terrain(raster, aoi, 5).low_slope
+    assert low.percent == 100 and low.patch_count == 0
+
+
+def test_small_flat_patch_inside_a_steep_ring_does_not_qualify():
+    def ring(e, n):
+        away = np.maximum(abs(e - 300), abs(n + 300))
+        return 1500 + np.clip(away - 25, 0, 20)
+
+    raster, aoi = surface(ring)
+    codes = terrain_map(raster, aoi, "low-slope", 5).data
+    assert codes[30, 30] == 1 and codes[10, 10] == 2 and codes[30, 26] == 0
+    low = analyze_terrain(raster, aoi, 5).low_slope
+    assert low.patch_count == 1
+    assert (codes == 2).sum() / 100 == pytest.approx(low.patch_area_ha)

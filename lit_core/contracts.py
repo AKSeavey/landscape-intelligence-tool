@@ -167,7 +167,7 @@ class TerrainClass(Contract):
 
 class Patch(Contract):
     area_ha: float
-    location: tuple[float, float] | None = Field(description="Longitude and latitude inside it")
+    location: tuple[float, float] = Field(description="Longitude and latitude inside it")
 
 
 class LowSlope(Contract):

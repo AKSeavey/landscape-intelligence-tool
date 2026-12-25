@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
-from affine import Affine
 from numpy.typing import NDArray
 from pyproj import Transformer
-from rasterio.features import shapes, sieve
+from rasterio.features import rasterize, shapes
 from shapely.geometry import shape
+from shapely.geometry.base import BaseGeometry
 
 from lit_core.analysis.land_cover import SMALL_SAMPLE_PIXELS, aoi_mask
 from lit_core.contracts import AOI, LowSlope, Patch, Spread, TerrainClass, TerrainResult
@@ -138,14 +138,15 @@ class Terrain:
         codes = np.floor(np.nan_to_num(self.raster.data) / size).astype(int) - first
         return np.clip(codes, 0, count - 1)
 
-    def low(self, max_percent: float) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
-        """All low-slope pixels, and those in contiguous areas of at least MIN_PATCH_HA."""
+    def low(self, max_percent: float) -> tuple[NDArray[np.bool_], list[BaseGeometry]]:
+        """Low-slope pixels, and the contiguous areas of at least MIN_PATCH_HA, largest first."""
         low = self.inside & (self.slope <= max_percent)
-        size = math.ceil(MIN_PATCH_HA * 10_000 / self.pixel**2)
-        kept = low
-        if low.any() and not low.all():
-            kept = low & (sieve(low.astype(np.uint8), size, connectivity=4) == 1)
-        return low, kept
+        outlines = shapes(
+            low.astype(np.uint8), mask=low, connectivity=4, transform=self.raster.transform
+        )
+        areas = [shape(outline) for outline, _ in outlines]
+        areas = [a for a in areas if a.area >= MIN_PATCH_HA * 10_000]
+        return low, sorted(areas, key=lambda a: -a.area)
 
 
 def band_names(terrain: Terrain) -> list[tuple[str, str]]:
@@ -159,24 +160,6 @@ def band_names(terrain: Terrain) -> list[tuple[str, str]]:
         name = f"{low:,} to {low + size:,} m"
         names.append((name, "#{:02x}{:02x}{:02x}".format(*color)))
     return names
-
-
-def _patches(terrain: Terrain, kept: NDArray[np.bool_]) -> list[Patch]:
-    transform: Affine = terrain.raster.transform
-    to_lonlat = Transformer.from_crs(terrain.raster.crs, "EPSG:4326", always_xy=True).transform
-    found = []
-    for outline, _ in shapes(kept.astype(np.uint8), mask=kept, connectivity=4, transform=transform):
-        polygon = shape(outline)
-        hectares = polygon.area / 10_000
-        if hectares >= MIN_PATCH_HA:
-            found.append((hectares, polygon))
-    found.sort(key=lambda item: -item[0])
-    patches = []
-    for hectares, polygon in found:
-        point = polygon.representative_point() if len(patches) < LISTED_PATCHES else None
-        location = to_lonlat(point.x, point.y) if point else None
-        patches.append(Patch(area_ha=hectares, location=location))
-    return patches
 
 
 def _spread(values: NDArray[np.float32]) -> Spread:
@@ -215,8 +198,9 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
             for (name, color), count in zip(labels, counts, strict=True)
         ]
 
-    low, kept = terrain.low(max_percent)
-    patches = _patches(terrain, kept)
+    low, areas = terrain.low(max_percent)
+    to_lonlat = Transformer.from_crs(raster.crs, "EPSG:4326", always_xy=True).transform
+    points = [a.representative_point() for a in areas[:LISTED_PATCHES]]
     slope = terrain.slope[inside]
     elevation = _spread(raster.data[inside])
 
@@ -249,9 +233,12 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
             area_ha=int(low.sum()) * pixel_ha,
             percent=int(low.sum()) / total * 100,
             min_patch_ha=MIN_PATCH_HA,
-            patch_count=len(patches),
-            patch_area_ha=sum(p.area_ha for p in patches),
-            largest=patches[:LISTED_PATCHES],
+            patch_count=len(areas),
+            patch_area_ha=sum(a.area for a in areas) / 10_000,
+            largest=[
+                Patch(area_ha=a.area / 10_000, location=to_lonlat(p.x, p.y))
+                for a, p in zip(areas, points, strict=False)
+            ],
         ),
         method=(
             f"Bare-earth elevation was read as {terrain.pixel:g} m pixels in UTM "
@@ -281,8 +268,10 @@ def terrain_map(
     elif layer == "aspect":
         codes, labels = terrain.aspect_codes, ASPECTS
     elif layer == "low-slope":
-        low, kept = terrain.low(max_percent)
-        codes = np.where(kept, 2, low)
+        low, areas = terrain.low(max_percent)
+        codes = low.astype(np.uint8)
+        if areas:
+            rasterize(areas, out=codes, transform=raster.transform, default_value=2)
         labels = [("Steeper", "#ffffff"), ("Smaller patches", "#a8d5a2"), ("Contiguous", "#1a7f5a")]
     elif layer == "hillshade":
         codes = np.round(np.nan_to_num(terrain.hillshade) * 250)
