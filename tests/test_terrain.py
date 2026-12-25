@@ -246,3 +246,12 @@ def test_elevation_beside_a_gap_is_kept():
     with MemoryFile(export.to_terrain_geotiff(raster, aoi, "elevation")) as memory:
         with memory.open() as dataset:
             assert dataset.read(1).max() == 1800
+
+
+def test_a_gap_outside_the_area_is_reported_for_slope():
+    raster, aoi = surface(lambda e, n: 1500 + 0.1 * e, inset=5)
+    raster.data.setflags(write=True)
+    raster.data[:, :5] = np.nan
+    result = analyze_terrain(raster, aoi, 5)
+    assert result.coverage_percent == 100
+    assert "2.0% of this area has an elevation but no slope" in " ".join(result.warnings)

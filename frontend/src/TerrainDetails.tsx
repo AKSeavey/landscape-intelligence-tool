@@ -33,7 +33,7 @@ export function TerrainDetails({ result, acres, onShow }: Props) {
     <>
       <p>
         Elevation runs from {height(elevation.min)} to {height(elevation.max)} {length}. Half of the
-        area slopes <strong>{slope.median.toFixed(1)}%</strong> ({degrees.median.toFixed(1)}°) or
+        mapped area slopes <strong>{slope.median.toFixed(1)}%</strong> ({degrees.median.toFixed(1)}°) or
         less, and a tenth is steeper than {slope.p90.toFixed(1)}% ({degrees.p90.toFixed(1)}°).
       </p>
       <div className="views" role="group" aria-label="Terrain table">

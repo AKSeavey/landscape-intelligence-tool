@@ -220,6 +220,12 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
         )
     if covered < 0.9995:
         warnings.append(f"{100 - covered * 100:.1f}% of this area has no elevation data.")
+    sloped = total / wanted
+    if covered - sloped > 0.0005:
+        warnings.append(
+            f"{(covered - sloped) * 100:.1f}% of this area has an elevation but no slope, because "
+            "it lies beside missing data. Slope results leave it out."
+        )
     if terrain.pixel > 10:
         warnings.append(
             "This area is large, so LIT used 30 m elevation. It smooths steep slopes more than "
