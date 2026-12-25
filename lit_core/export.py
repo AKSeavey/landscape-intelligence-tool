@@ -18,11 +18,14 @@ from rasterio.warp import Resampling, calculate_default_transform, reproject, tr
 from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
 from lit_core.analysis.terrain import Terrain
+from lit_core.analysis.vegetation import INDICES, composite, index_values
 from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome, SeriesItem
 from lit_core.providers.base import CategoricalRaster
 from lit_core.providers.elevation import NODATA as NO_ELEVATION
 from lit_core.providers.elevation import ElevationRaster
+from lit_core.providers.sentinel import Reflectance
 
+NO_INDEX = -9999
 MODULES = {
     "land_cover": "Land cover",
     "land_cover_series": "Land cover over time",
@@ -30,6 +33,7 @@ MODULES = {
     "impervious": "Impervious surface",
     "built_type": "Roads and other built surfaces",
     "terrain": "Terrain",
+    "vegetation": "Vegetation",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
@@ -133,6 +137,19 @@ def to_csv(profile: LandscapeProfile) -> str:
             for c in classes:
                 row("terrain", category, "", c.name, round(c.area_ha, 2), "ha")
                 row("terrain", category, "", c.name, round(c.percent, 2), "percent")
+    if plants := profile.vegetation.result:
+        row("vegetation", "coverage", "", "Clear view", round(plants.clear_percent, 2), "percent")
+        for name, spread, classes in (
+            ("Greenness (NDVI)", plants.ndvi, plants.ndvi_classes),
+            ("Moisture (NDMI)", plants.ndmi, plants.ndmi_classes),
+        ):
+            for measure, value in spread:
+                row("vegetation", measure, "", name, round(value, 3), "index")
+            for c in classes:
+                label = f"{name}: {c.name}"
+                row("vegetation", "class", "", label, round(c.area_ha, 2), "ha")
+                row("vegetation", "class", "", label, round(c.percent, 2), "percent")
+        row("vegetation", "water", "", "Likely open water", round(plants.water_ha, 2), "ha")
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -239,7 +256,7 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 def _cog(
     data: np.ndarray,
-    raster: CategoricalRaster | ElevationRaster,
+    raster: CategoricalRaster | ElevationRaster | Reflectance,
     nodata: int,
     tags: dict[str, str],
     colors: dict[int, tuple[int, int, int, int]] | None = None,
@@ -297,15 +314,23 @@ def to_terrain_geotiff(raster: ElevationRaster, aoi: AOI, surface: str) -> bytes
     return _cog(data, raster, NO_ELEVATION, {"surface": surface, "unit": unit})
 
 
-def to_map_png(
-    raster: CategoricalRaster, aoi: AOI, clear: tuple[int, ...] = ()
-) -> tuple[bytes, list[list[float]]]:
-    """Web Mercator overlay plus its corner coordinates, clockwise from top left.
+def to_vegetation_geotiff(image: Reflectance, aoi: AOI, layer: str) -> bytes:
+    """Clipped index values. Cloud and gaps are nodata."""
+    values = index_values(image, layer)
+    keep = aoi_mask(image, aoi) & np.isfinite(values)
+    data = np.where(keep, values, NO_INDEX).astype(np.float32)
+    tags = {"index": INDICES[layer].title, "observed": image.source.vintage}
+    return _cog(data, image, NO_INDEX, tags)
 
-    Nearest-neighbor resampling keeps class codes intact. Values in clear are
-    transparent. For display only.
+
+def _to_mercator(
+    data: np.ndarray, raster: Any, nodata: int
+) -> tuple[np.ndarray, list[list[float]]]:
+    """Web Mercator copy of one band or several, and its corners clockwise from top left.
+
+    Nearest-neighbor resampling keeps class codes intact. For display only.
     """
-    height, width = raster.data.shape
+    height, width = data.shape[-2:]
     left, top = raster.transform.c, raster.transform.f
     right = left + width * raster.transform.a
     bottom = top + height * raster.transform.e
@@ -317,28 +342,46 @@ def to_map_png(
     transform = Affine(
         transform.a * w / out_w, 0, transform.c, 0, transform.e * h / out_h, transform.f
     )
-    warped = np.full((out_h, out_w), raster.nodata, np.uint8)
+    warped = np.full((*data.shape[:-2], out_h, out_w), nodata, np.uint8)
     reproject(
-        _clip(raster, aoi),
+        data,
         warped,
         src_transform=raster.transform,
         src_crs=raster.crs,
         dst_transform=transform,
         dst_crs=CRS.from_epsg(3857),
-        src_nodata=raster.nodata,
-        dst_nodata=raster.nodata,
+        src_nodata=nodata,
+        dst_nodata=nodata,
         resampling=Resampling.nearest,
     )
-    table = np.zeros((256, 4), np.uint8)
-    for code, info in raster.legend.items():
-        table[code] = (*_rgb(info.color), 0 if code in clear else 255)
-    rgba = np.moveaxis(table[warped], -1, 0)
-    with warnings.catch_warnings(), MemoryFile() as memory:
-        warnings.simplefilter("ignore", NotGeoreferencedWarning)
-        with memory.open(driver="PNG", height=out_h, width=out_w, count=4, dtype="uint8") as dst:
-            dst.write(rgba)
-        png = bytes(memory.getbuffer())
     x0, y1 = transform.c, transform.f
     x1, y0 = x0 + out_w * transform.a, y1 + out_h * transform.e
     west, south, east, north = transform_bounds("EPSG:3857", "EPSG:4326", x0, y0, x1, y1)
-    return png, [[west, north], [east, north], [east, south], [west, south]]
+    return warped, [[west, north], [east, north], [east, south], [west, south]]
+
+
+def _png(rgba: np.ndarray) -> bytes:
+    _, height, width = rgba.shape
+    with warnings.catch_warnings(), MemoryFile() as memory:
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with memory.open(driver="PNG", height=height, width=width, count=4, dtype="uint8") as dst:
+            dst.write(rgba)
+        return bytes(memory.getbuffer())
+
+
+def to_map_png(
+    raster: CategoricalRaster, aoi: AOI, clear: tuple[int, ...] = ()
+) -> tuple[bytes, list[list[float]]]:
+    """Map overlay and its corners. Values in clear are transparent."""
+    warped, corners = _to_mercator(_clip(raster, aoi), raster, raster.nodata)
+    table = np.zeros((256, 4), np.uint8)
+    for code, info in raster.legend.items():
+        table[code] = (*_rgb(info.color), 0 if code in clear else 255)
+    return _png(np.moveaxis(table[warped], -1, 0)), corners
+
+
+def to_photo_png(image: Reflectance, aoi: AOI, layer: str) -> tuple[bytes, list[list[float]]]:
+    """True-color or false-color overlay and its corners."""
+    warped, corners = _to_mercator(composite(image, aoi, layer), image, 0)
+    alpha = np.where((warped > 0).all(axis=0), 255, 0).astype(np.uint8)
+    return _png(np.concatenate([warped, alpha[None]])), corners

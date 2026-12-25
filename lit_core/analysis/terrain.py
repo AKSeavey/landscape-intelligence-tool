@@ -167,18 +167,6 @@ def band_names(terrain: Terrain) -> list[tuple[str, str]]:
     return names
 
 
-def _spread(values: NDArray[np.float32]) -> Spread:
-    values = values.astype(np.float64)
-    median, p90 = np.percentile(values, [50, 90])
-    return Spread(
-        min=float(values.min()),
-        median=float(median),
-        mean=float(values.mean()),
-        p90=float(p90),
-        max=float(values.max()),
-    )
-
-
 def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> TerrainResult:
     terrain = Terrain(raster, aoi)
     known, inside = terrain.known, terrain.inside
@@ -210,7 +198,7 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
     to_lonlat = Transformer.from_crs(raster.crs, "EPSG:4326", always_xy=True).transform
     points = [a.representative_point() for a in areas[:LISTED_PATCHES]]
     slope = terrain.slope[inside]
-    elevation = _spread(raster.data[known])
+    elevation = Spread.of(raster.data[known])
 
     warnings = []
     if total < SMALL_SAMPLE_PIXELS:
@@ -237,11 +225,11 @@ def analyze_terrain(raster: ElevationRaster, aoi: AOI, max_percent: float) -> Te
         elevation_m=elevation,
         relief_m=elevation.max - elevation.min,
         elevation_bands=classes(terrain.band_codes, band_names(terrain), known),
-        slope_percent=_spread(slope),
-        slope_degrees=_spread(np.degrees(np.arctan(slope / 100))),
+        slope_percent=Spread.of(slope),
+        slope_degrees=Spread.of(np.degrees(np.arctan(slope / 100))),
         slope_classes=classes(terrain.slope_codes, [(n, c) for _, n, c in SLOPE_CLASSES]),
         aspect_classes=classes(terrain.aspect_codes, ASPECTS),
-        ruggedness_m=_spread(terrain.ruggedness[inside]),
+        ruggedness_m=Spread.of(terrain.ruggedness[inside]),
         low_slope=LowSlope(
             max_percent=max_percent,
             area_ha=int(low.sum()) * pixel_ha,

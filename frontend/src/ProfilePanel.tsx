@@ -3,6 +3,7 @@ import type { AnnualLayer, BuiltType, Ecology, Imagery, Impervious, LandCover, L
 import { ACRES_PER_HECTARE, area, day, percent, regionColor, signedArea } from './format'
 import type { Layer } from './MapView'
 import { TerrainDetails } from './TerrainDetails'
+import { VegetationDetails } from './VegetationDetails'
 import { TimeChart } from './TimeChart'
 
 function Sources({ sources, method }: { sources: Source[]; method: string }) {
@@ -369,6 +370,9 @@ const EXPORTS = [
   ['built-type-tif', 'Roads and other built surfaces (GeoTIFF)'],
   ['elevation-tif', 'Elevation (GeoTIFF)'],
   ['slope-tif', 'Slope (GeoTIFF)'],
+  ['ndvi-tif', 'Greenness, NDVI (GeoTIFF)'],
+  ['ndmi-tif', 'Moisture, NDMI (GeoTIFF)'],
+  ['ndwi-tif', 'Water index, NDWI (GeoTIFF)'],
 ] as const
 
 interface Props {
@@ -394,6 +398,9 @@ export function ProfilePanel(props: Props) {
     'built-type-tif': profile.built_type.result?.years.includes(mapped),
     'elevation-tif': profile.terrain.result,
     'slope-tif': profile.terrain.result,
+    'ndvi-tif': profile.vegetation.result,
+    'ndmi-tif': profile.vegetation.result,
+    'ndwi-tif': profile.vegetation.result,
   }
   return (
     <>
@@ -455,6 +462,9 @@ export function ProfilePanel(props: Props) {
       </Module>
       <Module title="Terrain" outcome={profile.terrain}>
         {(result) => <TerrainDetails result={result} acres={acres} onShow={onShowLayer} />}
+      </Module>
+      <Module title="Vegetation" outcome={profile.vegetation}>
+        {(result) => <VegetationDetails result={result} acres={acres} onShow={onShowLayer} />}
       </Module>
       <Module title="Biomes and ecoregions" outcome={profile.biomes}>
         {(result) => <Regions result={result} />}

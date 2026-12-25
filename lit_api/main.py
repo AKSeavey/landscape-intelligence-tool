@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field, ValidationError
 from lit_core import __version__, export
 from lit_core.analysis.change import changed_to
 from lit_core.analysis.terrain import MAP_LAYERS
+from lit_core.analysis.vegetation import INDICES, vegetation_map
+from lit_core.analysis.vegetation import MAP_LAYERS as VEGETATION_LAYERS
 from lit_core.catalog import CATALOG
 from lit_core.contracts import AOI, LandscapeProfile, ProfileRequest, SourceRef
 from lit_core.demo import DEMO_AREAS
@@ -220,6 +222,23 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         png, corners = export.to_map_png(raster, profile.aoi, clear)
         return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
 
+    def vegetation_image(profile: LandscapeProfile, layer: str) -> Any:
+        if profile.vegetation.result is None:
+            raise HTTPException(404, "This profile has no vegetation data.")
+        return engine.vegetation_image(profile.aoi, profile.vegetation.result.scenes, layer)
+
+    @app.get("/api/profiles/{profile_id}/vegetation/{layer}.png")
+    def vegetation_png(profile_id: str, layer: Literal[VEGETATION_LAYERS]) -> Response:
+        profile = store.load(profile_id)
+        image = vegetation_image(profile, layer)
+        if layer in INDICES:
+            clear = (0,) if layer == "ndwi" else ()
+            made = export.to_map_png(vegetation_map(image, layer), profile.aoi, clear)
+        else:
+            made = export.to_photo_png(image, profile.aoi, layer)
+        png, corners = made
+        return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
+
     @app.get("/api/profiles/{profile_id}/export/{kind}")
     def export_profile(profile_id: str, kind: str) -> Response:
         profile = store.load(profile_id)
@@ -247,9 +266,15 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
             raster = engine.elevation.fetch(profile.aoi)
             content = export.to_terrain_geotiff(raster, profile.aoi, kind.removesuffix("-tif"))
             media = "image/tiff"
+        elif kind.removesuffix("-tif") in INDICES:
+            index = kind.removesuffix("-tif")
+            image = vegetation_image(profile, index)
+            content = export.to_vegetation_geotiff(image, profile.aoi, index)
+            media = "image/tiff"
         else:
             choices = "json, csv, geojson, html, tif, change-tif, impervious-tif, built-type-tif"
-            raise HTTPException(404, f"Choose {choices}, elevation-tif or slope-tif.")
+            more = "elevation-tif, slope-tif, ndvi-tif, ndmi-tif or ndwi-tif"
+            raise HTTPException(404, f"Choose {choices}, {more}.")
         slug = re.sub(r"[^a-z0-9]+", "-", profile.aoi.name.lower()).strip("-") or "area"
         suffix = f"-{kind[:-4]}.tif" if kind.endswith("-tif") else f".{kind}"
         disposition = "inline" if kind == "html" else "attachment"

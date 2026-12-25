@@ -99,7 +99,7 @@ def test_different_grids_are_never_compared():
 
 def test_comparison_years(engine):
     def years(**options):
-        p = engine.resolve_parameters(ProfileRequest(geometry=SQUARE, **options))
+        p = engine.resolve_parameters(ProfileRequest(geometry=SQUARE, **options), build_aoi(SQUARE))
         return p.compare_year, p.land_cover_year
 
     assert years() == (1985, 2025)

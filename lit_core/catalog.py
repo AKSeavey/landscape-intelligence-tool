@@ -128,6 +128,26 @@ SENTINEL2 = SourceRef(
     ],
 )
 
+SENTINEL2_PIXELS = SourceRef(
+    id="sentinel-2-c1-l2a",
+    title="Sentinel-2 Collection 1 Level-2A surface reflectance",
+    publisher="European Union / ESA Copernicus (files: Element 84, AWS Open Data)",
+    version="Collection 1",
+    vintage="See scene date",
+    resolution="10 m (shortwave infrared and cloud mask: 20 m)",
+    landing_page="https://registry.opendata.aws/sentinel-2-l2a-cogs/",
+    license="Copernicus Sentinel data terms (free, full and open)",
+    attribution="Contains modified Copernicus Sentinel data",
+    limitations=[
+        "Results describe one day. Rain, irrigation, mowing and season all change them.",
+        "The cloud mask misses some thin cloud and shadow, and can hide bright roofs or sand.",
+        "Muddy, shallow or narrow water can be missed.",
+        "Greenness does not identify species or show whether plants are native.",
+        "In dry country, bare soil between plants lowers greenness even when the plants are "
+        "healthy.",
+    ],
+)
+
 LANDSAT = SourceRef(
     id="landsat-c2-l2",
     title="Landsat Collection 2 Level-2",
@@ -151,5 +171,6 @@ CATALOG = [
     RESOLVE,
     EPA_ECOREGIONS,
     SENTINEL2,
+    SENTINEL2_PIXELS,
     LANDSAT,
 ]

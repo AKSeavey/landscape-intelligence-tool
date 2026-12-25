@@ -11,6 +11,7 @@ from rasterio.io import MemoryFile
 from lit_core.http import DataClient
 from lit_core.profile import LandscapeEngine
 
+SENTINEL_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com"
 SQUARE = {
     "type": "Polygon",
     "coordinates": [
@@ -51,6 +52,54 @@ def elevation_tiff(params):
         with memory.open(**options, crs=crs, transform=transform) as dataset:
             dataset.write(data, 1)
         return bytes(memory.getbuffer())
+
+
+BAND_VALUES = {"B02": 1500, "B03": 1700, "B04": 2000, "B08": 4000, "B11": 3000, "SCL": 4}
+
+
+def sentinel_tiff(url, half=False):
+    """One flat Sentinel-2 band. With half set, clouds cover the west of the test square."""
+    band = url.rsplit("/", 1)[1].removesuffix(".tif")
+    pixel = 20 if band in ("B11", "SCL") else 10
+    size = 10_000 // pixel
+    kind = "uint8" if band == "SCL" else "uint16"
+    data = np.full((size, size), BAND_VALUES[band], kind)
+    if half and band == "SCL":
+        data[:, : size // 2] = 9
+    options = {"driver": "GTiff", "width": size, "height": size, "count": 1, "dtype": kind}
+    with MemoryFile() as memory:
+        transform = Affine(pixel, 0, 347_000, 0, -pixel, 3_898_000)
+        with memory.open(
+            **options, crs="EPSG:32613", transform=transform, tiled=True, compress="deflate"
+        ) as dataset:
+            dataset.write(data, 1)
+        return bytes(memory.getbuffer())
+
+
+def sentinel_item(name="S2A_TEST", day="2026-07-04", cloud=1.0, **properties):
+    root = f"https://{SENTINEL_HOST}/{name}"
+    scaled = {"scale": 0.0001, "offset": -0.1}
+    names = {"blue": "B02", "green": "B03", "red": "B04", "nir": "B08", "swir16": "B11"}
+    assets = {k: {"href": f"{root}/{v}.tif", "raster:bands": [scaled]} for k, v in names.items()}
+    assets["scl"] = {"href": f"{root}/SCL.tif", "raster:bands": [{}]}
+    return {
+        "id": name,
+        "geometry": _box(-107, 35, -106, 36),
+        "properties": {
+            "datetime": f"{day}T17:54:00Z",
+            "eo:cloud_cover": cloud,
+            "platform": "sentinel-2a",
+            "storage:requester_pays": False,
+            **properties,
+        },
+        "assets": assets,
+    }
+
+
+def ranged(request, content):
+    start, end = map(int, request.headers["Range"].removeprefix("bytes=").split("-"))
+    headers = {"Content-Range": f"bytes {start}-{end}/{len(content)}"}
+    return httpx.Response(206, content=content[start : end + 1], headers=headers)
 
 
 def _feature(geometry, **properties):
@@ -111,7 +160,11 @@ def respond(request: httpx.Request) -> httpx.Response:
             tile = {"pubdate": 20240416, "StartDate": 19510101, "EndDate": "20190606"}
             return httpx.Response(200, json={"features": [{"attributes": tile}]})
         return httpx.Response(200, content=elevation_tiff(params))
+    if host == SENTINEL_HOST:
+        return ranged(request, sentinel_tiff(str(request.url)))
     body = json.loads(request.content)
+    if body["collections"] == ["sentinel-2-c1-l2a"]:
+        return httpx.Response(200, json={"features": [sentinel_item()]})
     scene = {
         "id": "scene-1",
         "collection": body["collections"][0],
