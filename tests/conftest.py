@@ -38,6 +38,21 @@ def geotiff(params, fill=None):
         return bytes(memory.getbuffer())
 
 
+def elevation_tiff(params):
+    """A plane rising 1 m for every 10 m east."""
+    x0, y0, x1, y1 = map(float, params["bbox"].split(","))
+    width, height = map(int, params["size"].split(","))
+    x = x0 + (np.arange(width) + 0.5) * (x1 - x0) / width
+    data = np.tile(1500 + (x - 350_000) / 10, (height, 1)).astype(np.float32)
+    options = {"driver": "GTiff", "width": width, "height": height, "count": 1, "dtype": "float32"}
+    with MemoryFile() as memory:
+        transform = Affine((x1 - x0) / width, 0, x0, 0, (y0 - y1) / height, y1)
+        crs = f"EPSG:{params['imageSR']}"
+        with memory.open(**options, crs=crs, transform=transform) as dataset:
+            dataset.write(data, 1)
+        return bytes(memory.getbuffer())
+
+
 def _feature(geometry, **properties):
     return {"type": "Feature", "geometry": geometry, "properties": properties}
 
@@ -91,6 +106,11 @@ def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"features": RESOLVE_REGIONS})
     if host == "geodata.epa.gov":
         return httpx.Response(200, json={"features": EPA_REGIONS})
+    if host == "elevation.nationalmap.gov":
+        if request.url.path.endswith("/query"):
+            tile = {"pubdate": 20240416, "StartDate": 19510101, "EndDate": "20190606"}
+            return httpx.Response(200, json={"features": [{"attributes": tile}]})
+        return httpx.Response(200, content=elevation_tiff(params))
     body = json.loads(request.content)
     scene = {
         "id": "scene-1",

@@ -58,6 +58,28 @@ CHANGE_LIMITATIONS = [
     "Maps represent about July 1. Change later in the year appears in the next year's map.",
 ]
 
+ELEVATION = SourceRef(
+    id="usgs-3dep-seamless",
+    title="3D Elevation Program (3DEP) Seamless Elevation",
+    publisher="U.S. Geological Survey",
+    version="Current edition",
+    vintage="Varies by tile",
+    resolution="1/3 arc-second (about 10 m)",
+    landing_page="https://www.usgs.gov/3d-elevation-program/about-3dep-products-services",
+    license="U.S. public domain",
+    attribution="U.S. Geological Survey, 3D Elevation Program",
+    limitations=[
+        "Covers the United States. Parts of Alaska and some islands have no data at this "
+        "resolution.",
+        "Water surfaces are flat in this data, so rivers and lakes count as level and low slope.",
+        "This is bare ground. Buildings, trees and other vegetation are removed.",
+        "Curbs, small walls, swales and ditches are too small to appear. Use a site survey for "
+        "grading, drainage or accessibility design.",
+        "Surveys were made on different dates, so recent grading or erosion may be missing.",
+        "Slope depends on pixel size. Do not compare it with slope from a finer survey.",
+    ],
+)
+
 RESOLVE = SourceRef(
     id="resolve-ecoregions-2017",
     title="RESOLVE Terrestrial Ecoregions 2017",
@@ -121,4 +143,13 @@ LANDSAT = SourceRef(
     ],
 )
 
-CATALOG = [ANNUAL_NLCD, IMPERVIOUS, BUILT_TYPE, RESOLVE, EPA_ECOREGIONS, SENTINEL2, LANDSAT]
+CATALOG = [
+    ANNUAL_NLCD,
+    IMPERVIOUS,
+    BUILT_TYPE,
+    ELEVATION,
+    RESOLVE,
+    EPA_ECOREGIONS,
+    SENTINEL2,
+    LANDSAT,
+]

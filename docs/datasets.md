@@ -7,6 +7,7 @@ Each service was checked in December 2026. All answered without an account, key 
 | Dataset | Service | Coverage | Resolution | Vintage | License |
 |---|---|---|---|---|---|
 | Annual NLCD Collection 1: land cover, fractional impervious surface, impervious descriptor | [MRLC](https://www.mrlc.gov/data/project/annual-nlcd) WCS | Conterminous U.S. | 30 m | 1985-2025 | U.S. public domain |
+| 3DEP seamless elevation | [USGS The National Map](https://www.usgs.gov/3d-elevation-program/about-3dep-products-services) ImageServer | United States; parts of Alaska are missing | 1/3 arc-second (about 10 m); 1 arc-second (about 30 m) for large areas | Varies by tile | U.S. public domain; USGS states it is free of charge |
 | Terrestrial Ecoregions | [RESOLVE](https://ecoregions.appspot.com/), hosted by UNEP-WCMC | Global | Global-scale polygons | 2017 | CC BY 4.0 |
 | Level III and IV Ecoregions | [EPA](https://www.epa.gov/eco-research/ecoregions) MapServer | Conterminous U.S. | 1:250,000 | 2011 layer | U.S. public domain |
 | Sentinel-2 L2A | [Earth Search](https://earth-search.aws.element84.com/v1) STAC | Global | 10-60 m | Current | Copernicus open terms |
@@ -29,6 +30,5 @@ Limitations for each dataset are in `lit_core/catalog.py` and appear in every pr
 
 | Dataset | Service |
 |---|---|
-| Elevation | USGS 3DEP `3DEPElevation` ImageServer |
 | Streams and water bodies | USGS National Hydrography Dataset MapServer |
 | Soils | USDA Soil Data Access (SSURGO) |

@@ -95,6 +95,44 @@ export interface BuiltType {
   warnings: string[]
 }
 
+export interface Spread {
+  min: number
+  median: number
+  mean: number
+  p90: number
+  max: number
+}
+
+export interface TerrainClass {
+  name: string
+  color: string
+  area_ha: number
+  percent: number
+}
+
+export interface Terrain {
+  pixel_size_m: number
+  elevation_m: Spread
+  relief_m: number
+  elevation_bands: TerrainClass[]
+  slope_percent: Spread
+  slope_degrees: Spread
+  slope_classes: TerrainClass[]
+  aspect_classes: TerrainClass[]
+  ruggedness_m: Spread
+  low_slope: {
+    max_percent: number
+    area_ha: number
+    percent: number
+    min_patch_ha: number
+    patch_count: number
+    patch_area_ha: number
+    largest: { area_ha: number; location: [number, number] }[]
+  }
+  method: string
+  warnings: string[]
+}
+
 export interface Ecology {
   system: string
   groups: { level: string; name: string; area_ha: number; percent: number }[]
@@ -147,6 +185,7 @@ export interface Profile {
   land_cover_series: Outcome<LandCoverSeries>
   impervious: Outcome<Impervious>
   built_type: Outcome<BuiltType>
+  terrain: Outcome<Terrain>
   biomes: Outcome<Ecology>
   ecoregions: Outcome<Ecology>
   sentinel2: Outcome<Imagery>
@@ -168,6 +207,7 @@ export interface ProfileOptions {
   imagery_start: string
   imagery_end: string
   max_cloud_percent: number
+  low_slope_percent: number
 }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -225,6 +265,14 @@ export type AnnualLayer = 'land_cover' | 'impervious' | 'built_type'
 
 export const isAnnual = (layer: string): layer is AnnualLayer =>
   ['land_cover', 'impervious', 'built_type'].includes(layer)
+
+export type TerrainLayer = 'elevation' | 'slope' | 'aspect' | 'hillshade' | 'low_slope'
+
+export const isTerrain = (layer: string): layer is TerrainLayer =>
+  ['elevation', 'slope', 'aspect', 'hillshade', 'low_slope'].includes(layer)
+
+export const terrainPath = (id: string, layer: TerrainLayer) =>
+  `${id}/terrain/${layer.replace('_', '-')}.png`
 
 export const annualPath = (id: string, layer: AnnualLayer, year: number) =>
   `${id}/${layer.replace('_', '-')}.png?year=${year}`

@@ -12,7 +12,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
-import { annualPath, type AOI, getMapImage, isAnnual, type Profile } from './api'
+import { annualPath, type AOI, getMapImage, isAnnual, isTerrain, type Profile, type TerrainLayer, terrainPath } from './api'
 import { regionColor } from './format'
 import type { Compare } from './MapTools'
 
@@ -24,6 +24,7 @@ export type Layer =
   | 'land_cover_change'
   | 'impervious'
   | 'built_type'
+  | TerrainLayer
   | 'biomes'
   | 'ecoregions'
   | 'none'
@@ -271,6 +272,8 @@ export function MapView(props: Props) {
     if (compare) rightPath = annualPath(profile.id, layer, compare.right)
   } else if (profile && layer === 'land_cover_change' && profile.land_cover_change.result) {
     path = `${profile.id}/land-cover-change.png`
+  } else if (profile && isTerrain(layer) && profile.terrain.result) {
+    path = terrainPath(profile.id, layer)
   }
   const loads = useImageLayer(map, 'land-cover', 'clip-right', path, callbacks)
   const rightLoads = useImageLayer(map, 'land-cover-right', 'clip-end', rightPath, callbacks)

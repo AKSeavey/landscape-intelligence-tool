@@ -27,6 +27,9 @@ def test_profile_round_trip_and_exports(api):
     earlier = api.get(f"{base}/land-cover.png", params={"year": 1985})
     assert earlier.content.startswith(b"\x89PNG") and earlier.headers["x-corners"]
     assert api.get(f"{base}/land-cover.png", params={"year": 1900}).status_code == 422
+    for layer in ("elevation", "slope", "aspect", "hillshade", "low-slope"):
+        assert api.get(f"{base}/terrain/{layer}.png").content.startswith(b"\x89PNG")
+    assert api.get(f"{base}/terrain/other.png").status_code == 422
     for layer in ("impervious", "built-type"):
         image = api.get(f"{base}/{layer}.png", params={"year": 1985})
         assert image.content.startswith(b"\x89PNG")

@@ -39,6 +39,8 @@ label input, label select { display: block; margin-top: .25rem; font-size: 1rem;
 .primary:disabled { opacity: .65; cursor: progress; }
 .secondary { background: #fff; border: 1px solid #9aa59d; }
 .secondary:hover { border-color: var(--ink); }
+.views { display: flex; gap: .5rem; margin: .75rem 0; }
+.views .secondary { flex: 1; min-height: 2.5rem; padding: 0 .5rem; }
 .secondary[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
 .link { min-height: 2.75rem; padding: 0; background: none; border: 0; color: var(--accent); text-decoration: underline; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }

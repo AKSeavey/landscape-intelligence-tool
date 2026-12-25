@@ -24,6 +24,7 @@ FREE_HOSTS = frozenset(
         "data-gis.unep-wcmc.org",
         "earth-search.aws.element84.com",
         "planetarycomputer.microsoft.com",
+        "elevation.nationalmap.gov",
     }
 )
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024

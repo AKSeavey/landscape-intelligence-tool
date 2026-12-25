@@ -1,6 +1,8 @@
 import { type ReactNode, useState } from 'react'
 import type { AnnualLayer, BuiltType, Ecology, Imagery, Impervious, LandCover, LandCoverChange, LandCoverSeries, Outcome, Profile, Scene, Source } from './api'
-import { area, day, percent, regionColor, signedArea } from './format'
+import { ACRES_PER_HECTARE, area, day, percent, regionColor, signedArea } from './format'
+import type { Layer } from './MapView'
+import { TerrainDetails } from './TerrainDetails'
 import { TimeChart } from './TimeChart'
 
 function Sources({ sources, method }: { sources: Source[]; method: string }) {
@@ -94,8 +96,6 @@ function LandCoverTable({ result, acres }: { result: LandCover; acres: boolean }
     </>
   )
 }
-
-const ACRES_PER_HECTARE = 2.471053814671653
 
 interface AnnualProps<T> {
   result: T
@@ -367,19 +367,21 @@ const EXPORTS = [
   ['change-tif', 'Land cover change (GeoTIFF)'],
   ['impervious-tif', 'Impervious surface (GeoTIFF)'],
   ['built-type-tif', 'Roads and other built surfaces (GeoTIFF)'],
+  ['elevation-tif', 'Elevation (GeoTIFF)'],
+  ['slope-tif', 'Slope (GeoTIFF)'],
 ] as const
 
 interface Props {
   profile: Profile
   scene: string | null
   onScene: (scene: Scene | null) => void
-  onShowChange: () => void
+  onShowLayer: (layer: Layer) => void
   year: number | null
   onYear: (year: number, layer: AnnualLayer) => void
 }
 
 export function ProfilePanel(props: Props) {
-  const { profile, scene, onScene, onShowChange, year, onYear } = props
+  const { profile, scene, onScene, onShowLayer, year, onYear } = props
   const [acres, setAcres] = useState(false)
   const cover = profile.land_cover.result
   const change = profile.land_cover_change.result
@@ -390,6 +392,8 @@ export function ProfilePanel(props: Props) {
     'change-tif': change,
     'impervious-tif': profile.impervious.result?.years.includes(mapped),
     'built-type-tif': profile.built_type.result?.years.includes(mapped),
+    'elevation-tif': profile.terrain.result,
+    'slope-tif': profile.terrain.result,
   }
   return (
     <>
@@ -427,7 +431,7 @@ export function ProfilePanel(props: Props) {
         }
         outcome={profile.land_cover_change}
       >
-        {(result) => <Change result={result} acres={acres} onShowMap={onShowChange} />}
+        {(result) => <Change result={result} acres={acres} onShowMap={() => onShowLayer('land_cover_change')} />}
       </Module>
       <Module title="Impervious surface" outcome={profile.impervious}>
         {(result) => (
@@ -448,6 +452,9 @@ export function ProfilePanel(props: Props) {
             onYear={(next) => onYear(next, 'built_type')}
           />
         )}
+      </Module>
+      <Module title="Terrain" outcome={profile.terrain}>
+        {(result) => <TerrainDetails result={result} acres={acres} onShow={onShowLayer} />}
       </Module>
       <Module title="Biomes and ecoregions" outcome={profile.biomes}>
         {(result) => <Regions result={result} />}

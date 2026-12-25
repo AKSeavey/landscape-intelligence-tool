@@ -11,9 +11,11 @@ import {
   getDemoAreas,
   getYears,
   isAnnual,
+  isTerrain,
   type Profile,
   type ProfileOptions,
   type Scene,
+  type TerrainClass,
   uploadArea,
   validateArea,
 } from './api'
@@ -32,6 +34,11 @@ const LAYERS: [Layer, string][] = [
   ['land_cover_change', 'Land cover change'],
   ['impervious', 'Impervious surface'],
   ['built_type', 'Roads and other built surfaces'],
+  ['elevation', 'Elevation'],
+  ['slope', 'Slope'],
+  ['aspect', 'Slope direction (aspect)'],
+  ['hillshade', 'Hillshade'],
+  ['low_slope', 'Low-slope land'],
   ['biomes', 'Biomes and ecoregions'],
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
@@ -55,6 +62,22 @@ function legendFor(profile: Profile, layer: Layer, years: number[]): ImageDetail
   if (layer === 'built_type' && profile.built_type.result) {
     return profile.built_type.result.types.map((t) => ({ color: t.color, label: t.name }))
   }
+  if (isTerrain(layer) && profile.terrain.result) {
+    const terrain = profile.terrain.result
+    const { max_percent, min_patch_ha } = terrain.low_slope
+    const list = (classes: TerrainClass[]) =>
+      classes.filter((c) => c.percent > 0).map((c) => ({ color: c.color, label: c.name }))
+    return {
+      elevation: list(terrain.elevation_bands),
+      slope: list(terrain.slope_classes),
+      aspect: list(terrain.aspect_classes),
+      hillshade: [],
+      low_slope: [
+        { color: '#1a7f5a', label: `${max_percent}% or less, ${min_patch_ha} ha or larger` },
+        { color: '#a8d5a2', label: `${max_percent}% or less, smaller` },
+      ],
+    }[layer]
+  }
   if (layer === 'land_cover_change' && change) {
     return change.classes.items
       .filter((c) => c.gain_ha > 0)
@@ -76,6 +99,7 @@ export function App() {
     imagery_start: isoDay(90),
     imagery_end: isoDay(0),
     max_cloud_percent: 20,
+    low_slope_percent: 5,
   }))
   const [drawMode, setDrawMode] = useState<DrawMode | null>(null)
   const [aoi, setAoi] = useState<AOI | null>(null)
@@ -192,7 +216,9 @@ export function App() {
     setCropping(false)
     setSaving(true)
     setError('')
-    const visible = profile && layer !== 'none' && profile[layer].result ? layer : null
+    const module = isTerrain(layer) ? 'terrain' : layer
+    const outcome = profile && module !== 'none' ? profile[module] : null
+    const visible = outcome?.result ? layer : null
     const divider = position * map.getCanvas().clientWidth
     const right = rect ? rect.x + rect.width : Infinity
     const shownYears = !swipe
@@ -211,12 +237,9 @@ export function App() {
       impervious: dates,
       built_type: dates,
       land_cover_change: change ? `, ${change.start_year} to ${change.end_year}` : '',
-      biomes: '',
-      ecoregions: '',
-      none: '',
-    }[layer]
+    }[layer as string] ?? ''
     const label = LAYERS.find(([id]) => id === layer)![1]
-    const sources = visible && profile ? profile[visible].sources.map((s) => s.attribution) : []
+    const sources = visible ? outcome!.sources.map((s) => s.attribution) : []
     const base = 'OpenFreeMap, OpenMapTiles, data from OpenStreetMap'
     try {
       await saveMapImage(map, rect, {
@@ -330,7 +353,7 @@ export function App() {
       <aside ref={panel} className="panel">
         <header>
           <h1>Landscape Intelligence Tool</h1>
-          {!aoi && <p>Choose an area to see its land cover, ecoregions and satellite imagery.</p>}
+          {!aoi && <p>Choose an area to see its land cover, terrain, ecoregions and satellite imagery.</p>}
         </header>
         {error && <p className="error" role="alert">{error}</p>}
         {!aoi && (
@@ -385,7 +408,19 @@ export function App() {
                 {earlier.slice(0, -1).map((year) => <option key={year}>{year}</option>)}
               </select>
             </label>
-            <label className="wide">
+            <label>
+              Low slope up to (%)
+              <input
+                type="number"
+                min="0.5"
+                max="100"
+                step="0.5"
+                required
+                value={Number.isNaN(options.low_slope_percent) ? '' : options.low_slope_percent}
+                onChange={(e) => update({ low_slope_percent: e.target.valueAsNumber })}
+              />
+            </label>
+            <label>
               Maximum cloud (%)
               <input
                 type="number"
@@ -429,8 +464,8 @@ export function App() {
             onScene={setScene}
             year={year}
             onYear={showYear}
-            onShowChange={() => {
-              setLayer('land_cover_change')
+            onShowLayer={(next) => {
+              setLayer(next)
               mapPane.current?.scrollIntoView({ block: 'nearest' })
             }}
           />

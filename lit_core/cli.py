@@ -20,6 +20,7 @@ def main() -> int:
     source.add_argument("--aoi", type=Path, help="GeoJSON or KML file")
     parser.add_argument("--year", type=int, help="land cover year, default latest")
     parser.add_argument("--compare-year", type=int, help="earlier year, default first")
+    parser.add_argument("--low-slope", type=float, default=5, help="low slope limit in percent")
     parser.add_argument("--out", type=Path, default=Path("output"))
     args = parser.parse_args()
     try:
@@ -35,6 +36,7 @@ def main() -> int:
                 name=name,
                 land_cover_year=args.year,
                 compare_year=args.compare_year,
+                low_slope_percent=args.low_slope,
             )
         )
         args.out.mkdir(parents=True, exist_ok=True)
@@ -45,7 +47,8 @@ def main() -> int:
             "html": export.to_html,
         }.items():
             (args.out / f"profile.{suffix}").write_text(render(profile), encoding="utf-8")
-        for name in ("land_cover", "land_cover_change", "impervious", "built_type"):
+        rasters = ("land_cover", "land_cover_change", "impervious", "built_type")
+        for name in (*rasters, "elevation", "slope"):
             (args.out / f"{name}.tif").unlink(missing_ok=True)
         if profile.land_cover.result:
             raster = engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
@@ -61,6 +64,11 @@ def main() -> int:
         if (built := profile.built_type.result) and year in built.years:
             raster = engine.built_type_raster(profile.aoi, year)
             (args.out / "built_type.tif").write_bytes(export.to_geotiff(raster, profile.aoi))
+        if profile.terrain.result:
+            dem = engine.elevation.fetch(profile.aoi)
+            for surface in ("elevation", "slope"):
+                content = export.to_terrain_geotiff(dem, profile.aoi, surface)
+                (args.out / f"{surface}.tif").write_bytes(content)
     except (LITError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
