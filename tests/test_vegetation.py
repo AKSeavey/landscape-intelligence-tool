@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from dataclasses import replace
 from datetime import date
 
@@ -230,3 +231,24 @@ def test_totals_match_the_map_when_one_index_is_undefined(make_client):
     mapped = (vegetation.vegetation_map(image, "ndwi").data == 1) & aoi_mask(image, AREA)
     assert result.water_ha == pytest.approx(mapped.sum() * image.transform.a**2 / 10_000)
     assert result.water_ha > 0
+
+
+def test_every_catalog_page_is_read(make_client, monkeypatch):
+    pages = {
+        None: [sentinel_item("WEST"), sentinel_item("EAST")],
+        "2": [sentinel_item("SOUTH"), sentinel_item("OLD", "2026-06-20")],
+        "3": [sentinel_item("OLDER", "2026-06-20")],
+    }
+
+    def handler(request):
+        token = json.loads(request.content).get("next")
+        following = {None: "2", "2": "3"}.get(token)
+        links = [{"rel": "next", "body": {"next": following}}] if following else []
+        return httpx.Response(200, json={"features": pages[token], "links": links})
+
+    provider = SentinelPixelProvider(make_client(handler))
+    found = [i["id"] for i in provider._search(AREA, *WINDOW)]
+    assert found == ["WEST", "EAST", "SOUTH", "OLD", "OLDER"]
+    # A search that is cut short drops the day that may be incomplete.
+    monkeypatch.setattr(sentinel, "MAX_PAGES", 2)
+    assert [i["id"] for i in provider._search(AREA, *WINDOW)] == ["WEST", "EAST", "SOUTH"]

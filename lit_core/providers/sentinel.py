@@ -40,7 +40,8 @@ CLEAR_CLASSES = (2, 4, 5, 6, 7)
 PIXEL_SIZES = (10, 20, 40, 80)
 MASK_PIXEL = 20
 MAX_PIXELS = 8_000_000
-MAX_ITEMS = 100
+PAGE_SIZE = 100
+MAX_PAGES = 15
 MAX_DATES_CHECKED = 3
 CLEAR_ENOUGH = 98
 WORKERS = 5
@@ -178,21 +179,7 @@ class SentinelPixelProvider:
 
     def choose(self, aoi: AOI, start: date, end: date, max_cloud: float) -> list[SceneFiles]:
         """The scenes from the one day that shows the most of the area without cloud."""
-        fetched = self.client.post(
-            SEARCH_URL,
-            {
-                "collections": [COLLECTION],
-                "intersects": aoi.geometry,
-                "datetime": f"{start}T00:00:00Z/{end}T23:59:59Z",
-                "query": {"eo:cloud_cover": {"lte": max_cloud}},
-                "sortby": [{"field": "properties.eo:cloud_cover", "direction": "asc"}],
-                "limit": MAX_ITEMS,
-            },
-            ttl_seconds=3_600,
-        )
-        items = fetched.json().get("features")
-        if not isinstance(items, list):
-            raise ProviderError("The Sentinel-2 catalog returned an unusable response.")
+        items = self._search(aoi, start, end, max_cloud)
         days = self._rank(items, aoi)
         if not days:
             raise CoverageError(
@@ -215,6 +202,34 @@ class SentinelPixelProvider:
         if not best[0]:
             raise CoverageError("Clouds hid the whole area in the scenes that were checked.")
         return best[0]
+
+    def _search(self, aoi: AOI, start: date, end: date, max_cloud: float) -> list[dict[str, Any]]:
+        """Every scene in the window, newest first, up to MAX_PAGES pages."""
+        body = {
+            "collections": [COLLECTION],
+            "intersects": aoi.geometry,
+            "datetime": f"{start}T00:00:00Z/{end}T23:59:59Z",
+            "query": {"eo:cloud_cover": {"lte": max_cloud}},
+            "sortby": [
+                {"field": "properties.datetime", "direction": "desc"},
+                {"field": "id", "direction": "asc"},
+            ],
+            "limit": PAGE_SIZE,
+        }
+        items: list[dict[str, Any]] = []
+        for _ in range(MAX_PAGES):
+            page = self.client.post(SEARCH_URL, body, ttl_seconds=3_600).json()
+            found = page.get("features")
+            if not isinstance(found, list):
+                raise ProviderError("The Sentinel-2 catalog returned an unusable response.")
+            items += found
+            link = next((k for k in page.get("links", []) if k.get("rel") == "next"), None)
+            if not found or link is None:
+                return items
+            body = {**body, "next": link["body"]["next"]}
+        # The oldest day may be cut in half.
+        oldest = items[-1]["properties"]["datetime"][:10]
+        return [i for i in items if i["properties"]["datetime"][:10] != oldest]
 
     @staticmethod
     def _rank(items: list[dict[str, Any]], aoi: AOI) -> list[list[dict[str, Any]]]:
