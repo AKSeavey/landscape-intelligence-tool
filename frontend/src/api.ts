@@ -298,8 +298,9 @@ export type VegetationLayer = (typeof VEGETATION_LAYERS)[number]
 export const isVegetation = (layer: string): layer is VegetationLayer =>
   (VEGETATION_LAYERS as readonly string[]).includes(layer)
 
-const vegetationPath = (id: string, layer: VegetationLayer) =>
-  `${id}/vegetation/${layer.replace('_', '-')}.png`
+/** A repeat analysis can pick a newer day, so the run is part of the address. */
+const vegetationPath = ({ id, generated_at }: Profile, layer: VegetationLayer) =>
+  `${id}/vegetation/${layer.replace('_', '-')}.png?run=${encodeURIComponent(generated_at)}`
 
 const annualPath = (id: string, layer: AnnualLayer, year: number) =>
   `${id}/${layer.replace('_', '-')}.png?year=${year}`
@@ -323,7 +324,7 @@ export function layerImages(
   }
   if (isTerrain(layer) && profile.terrain.result) return [terrainPath(profile.id, layer), null]
   if (isVegetation(layer) && profile.vegetation.result) {
-    return [vegetationPath(profile.id, layer), null]
+    return [vegetationPath(profile, layer), null]
   }
   return [null, null]
 }
