@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from lit_core import __version__, export
 from lit_core.analysis.change import changed_to
+from lit_core.analysis.terrain import MAP_LAYERS
 from lit_core.catalog import CATALOG
 from lit_core.contracts import AOI, LandscapeProfile, ProfileRequest, SourceRef
 from lit_core.demo import DEMO_AREAS
@@ -205,6 +206,20 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
         png, corners = export.to_map_png(changed, profile.aoi)
         return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
 
+    def check_terrain(profile: LandscapeProfile) -> None:
+        if profile.terrain.result is None:
+            raise HTTPException(404, "This profile has no terrain data.")
+
+    @app.get("/api/profiles/{profile_id}/terrain/{layer}.png")
+    def terrain_png(profile_id: str, layer: Literal[MAP_LAYERS]) -> Response:
+        profile = store.load(profile_id)
+        check_terrain(profile)
+        limit = profile.parameters.low_slope_percent
+        raster = engine.terrain_raster(profile.aoi, layer, limit)
+        clear = (0,) if layer == "low-slope" else ()
+        png, corners = export.to_map_png(raster, profile.aoi, clear)
+        return Response(png, media_type="image/png", headers={"X-Corners": json.dumps(corners)})
+
     @app.get("/api/profiles/{profile_id}/export/{kind}")
     def export_profile(profile_id: str, kind: str) -> Response:
         profile = store.load(profile_id)
@@ -227,9 +242,14 @@ def create_app(engine: LandscapeEngine | None = None, data_dir: Path | None = No
             layer = kind.removesuffix("-tif").replace("-", "_")
             content = export.to_geotiff(built_raster(profile, layer), profile.aoi)
             media = "image/tiff"
+        elif kind in ("elevation-tif", "slope-tif"):
+            check_terrain(profile)
+            raster = engine.elevation.fetch(profile.aoi)
+            content = export.to_terrain_geotiff(raster, profile.aoi, kind.removesuffix("-tif"))
+            media = "image/tiff"
         else:
-            choices = "json, csv, geojson, html, tif, change-tif, impervious-tif or built-type-tif"
-            raise HTTPException(404, f"Choose {choices}.")
+            choices = "json, csv, geojson, html, tif, change-tif, impervious-tif, built-type-tif"
+            raise HTTPException(404, f"Choose {choices}, elevation-tif or slope-tif.")
         slug = re.sub(r"[^a-z0-9]+", "-", profile.aoi.name.lower()).strip("-") or "area"
         suffix = f"-{kind[:-4]}.tif" if kind.endswith("-tif") else f".{kind}"
         disposition = "inline" if kind == "html" else "attachment"

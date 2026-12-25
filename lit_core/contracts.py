@@ -5,7 +5,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.2"
+SCHEMA_VERSION = "1.3"
 T = TypeVar("T")
 
 
@@ -150,6 +150,52 @@ class BuiltTypeResult(Contract):
     warnings: list[str] = []
 
 
+class Spread(Contract):
+    min: float
+    median: float
+    mean: float
+    p90: float = Field(description="90th percentile: a tenth of the area is above this")
+    max: float
+
+
+class TerrainClass(Contract):
+    name: str
+    color: str
+    area_ha: float
+    percent: float
+
+
+class Patch(Contract):
+    area_ha: float
+    location: tuple[float, float] = Field(description="Longitude and latitude inside it")
+
+
+class LowSlope(Contract):
+    max_percent: float
+    area_ha: float
+    percent: float
+    min_patch_ha: float
+    patch_count: int = Field(description="Contiguous areas of at least min_patch_ha")
+    patch_area_ha: float
+    largest: list[Patch]
+
+
+class TerrainResult(Contract):
+    pixel_size_m: float
+    coverage_percent: float
+    elevation_m: Spread
+    relief_m: float = Field(description="Highest minus lowest elevation")
+    elevation_bands: list[TerrainClass]
+    slope_percent: Spread
+    slope_degrees: Spread
+    slope_classes: list[TerrainClass]
+    aspect_classes: list[TerrainClass]
+    ruggedness_m: Spread
+    low_slope: LowSlope
+    method: str
+    warnings: list[str] = []
+
+
 class EcoregionOverlap(Contract):
     system: Literal["RESOLVE 2017", "EPA Level IV"]
     code: str
@@ -222,6 +268,9 @@ class ProfileRequest(Contract):
     imagery_start: date | None = None
     imagery_end: date | None = None
     max_cloud_percent: float = Field(20, ge=0, le=100)
+    low_slope_percent: float = Field(
+        5, gt=0, le=100, description="Steepest slope that counts as low slope"
+    )
 
 
 class ResolvedParameters(Contract):
@@ -230,6 +279,7 @@ class ResolvedParameters(Contract):
     imagery_start: date
     imagery_end: date
     max_cloud_percent: float
+    low_slope_percent: float
 
 
 class LandscapeProfile(Contract):
@@ -244,6 +294,7 @@ class LandscapeProfile(Contract):
     land_cover_series: ModuleOutcome[LandCoverSeriesResult]
     impervious: ModuleOutcome[ImperviousResult]
     built_type: ModuleOutcome[BuiltTypeResult]
+    terrain: ModuleOutcome[TerrainResult]
     biomes: ModuleOutcome[EcologyResult]
     ecoregions: ModuleOutcome[EcologyResult]
     sentinel2: ModuleOutcome[ImageryResult]

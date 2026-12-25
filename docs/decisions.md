@@ -40,3 +40,8 @@ The swipe divider limits drawing to each side of a single map, instead of keepin
 Impervious area is the sum of each pixel's percentage, not a count of built pixels, because most built pixels are only partly paved. The road split adds up those same percentages by pixel label, so the two parts equal the total. These series load after land cover to limit requests to the shared public service.
 
 Annual NLCD land cover confidence is left out. USGS says the scores are not the chance that a class is correct, and some downloaded values are above the documented maximum of 100.
+
+## 14. Terrain from one seamless product (2026-12-24)
+The USGS elevation service blends many surveys. LIT asks only for the 1/3 arc-second product, or 1 arc-second when the bounding box exceeds 80,000 ha, so one area never mixes resolutions. Images are requested in UTM because it keeps angles true, and aspect is corrected from grid north to true north. Slope, ruggedness, hillshade and grid aspect matched GDAL's `gdaldem` on the Middle Rio Grande transect.
+
+Low-slope land includes water, because the elevation data flattens it. LIT says so beside the result rather than removing water with a second dataset of a different resolution.

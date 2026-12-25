@@ -15,6 +15,7 @@ from lit_core.analysis.imagery import summarize_scenes
 from lit_core.analysis.impervious import analyze_built_type, analyze_impervious
 from lit_core.analysis.land_cover import analyze_land_cover
 from lit_core.analysis.series import analyze_series
+from lit_core.analysis.terrain import analyze_terrain, terrain_map
 from lit_core.catalog import CHANGE_LIMITATIONS
 from lit_core.contracts import (
     AOI,
@@ -30,12 +31,14 @@ from lit_core.contracts import (
     ProfileRequest,
     ResolvedParameters,
     SourceRef,
+    TerrainResult,
 )
 from lit_core.errors import CoverageError, LITError, ProviderError
 from lit_core.geometry import REPAIR_WARNING, build_aoi
 from lit_core.http import DataClient
 from lit_core.providers.base import CategoricalRaster, LandCoverProvider
 from lit_core.providers.ecoregions import EPAProvider, ResolveProvider
+from lit_core.providers.elevation import ElevationProvider
 from lit_core.providers.nlcd import AnnualNLCDProvider, BuiltTypeProvider, ImperviousProvider
 from lit_core.providers.stac import STACProvider, landsat_provider, sentinel2_provider
 
@@ -54,7 +57,6 @@ DISCLAIMER = (
     "assessment and does not replace field verification."
 )
 NOT_ASSESSED = [
-    "Terrain",
     "Vegetation indices",
     "Soils",
     "Hydrology",
@@ -83,6 +85,7 @@ class LandscapeEngine:
         self.land_cover = land_cover or AnnualNLCDProvider(self.client)
         self.impervious = ImperviousProvider(self.client)
         self.built_type = BuiltTypeProvider(self.client)
+        self.elevation = ElevationProvider(self.client)
         self.resolve = ResolveProvider(self.client)
         self.epa = EPAProvider(self.client)
         self.sentinel2 = sentinel2_provider(self.client)
@@ -111,6 +114,7 @@ class LandscapeEngine:
             imagery_start=start,
             imagery_end=end,
             max_cloud_percent=request.max_cloud_percent,
+            low_slope_percent=request.low_slope_percent,
         )
 
     def land_cover_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
@@ -121,6 +125,9 @@ class LandscapeEngine:
 
     def built_type_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
         return self.built_type.fetch(aoi, year)
+
+    def terrain_raster(self, aoi: AOI, layer: str, low_slope_percent: float) -> CategoricalRaster:
+        return terrain_map(self.elevation.fetch(aoi), aoi, layer, low_slope_percent)
 
     def _every_year(
         self, years: list[int], load: Callable[[int], R], analyze: Callable[[Iterator[R]], S]
@@ -219,6 +226,10 @@ class LandscapeEngine:
                 raise ProviderError(percent.message or "Impervious surface could not be loaded.")
             return self.built_type_series(aoi)
 
+        def terrain() -> tuple[TerrainResult, SourceRef]:
+            raster = self.elevation.fetch(aoi)
+            return analyze_terrain(raster, aoi, params.low_slope_percent), raster.source
+
         def ecology(provider: ResolveProvider | EPAProvider) -> tuple[EcologyResult, SourceRef]:
             regions = provider.fetch(aoi)
             return analyze_ecology(regions, aoi), regions.source
@@ -237,7 +248,7 @@ class LandscapeEngine:
             )
             return result, source
 
-        with ThreadPoolExecutor(max_workers=10) as pool:
+        with ThreadPoolExecutor(max_workers=11) as pool:
             current = pool.submit(self.land_cover_raster, aoi, params.land_cover_year)
             jobs = {
                 "land_cover": pool.submit(_run, "land_cover", land_cover),
@@ -251,6 +262,7 @@ class LandscapeEngine:
                 "landsat": pool.submit(_run, "landsat", lambda: imagery(self.landsat)),
             }
             jobs["impervious"] = pool.submit(_run, "impervious", impervious)
+            jobs["terrain"] = pool.submit(_run, "terrain", terrain)
             jobs["built_type"] = pool.submit(_run, "built_type", built_type)
             outcomes = {name: job.result().model_dump() for name, job in jobs.items()}
 

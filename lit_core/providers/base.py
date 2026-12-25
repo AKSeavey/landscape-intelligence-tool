@@ -30,7 +30,7 @@ class CategoricalRaster:
     nodata: int
     legend: Mapping[int, ClassInfo]
     classification_system: str
-    year: int
+    year: int | None
     source: SourceRef
 
 

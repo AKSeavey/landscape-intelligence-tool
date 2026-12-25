@@ -17,8 +17,11 @@ from rasterio.warp import Resampling, calculate_default_transform, reproject, tr
 
 from lit_core.analysis.change import CHANGE_NODATA, change_codes
 from lit_core.analysis.land_cover import aoi_mask
+from lit_core.analysis.terrain import Terrain
 from lit_core.contracts import AOI, LandscapeProfile, ModuleOutcome, SeriesItem
 from lit_core.providers.base import CategoricalRaster
+from lit_core.providers.elevation import NODATA as NO_ELEVATION
+from lit_core.providers.elevation import ElevationRaster
 
 MODULES = {
     "land_cover": "Land cover",
@@ -26,6 +29,7 @@ MODULES = {
     "land_cover_change": "Land cover change",
     "impervious": "Impervious surface",
     "built_type": "Roads and other built surfaces",
+    "terrain": "Terrain",
     "biomes": "Biomes and ecoregions",
     "ecoregions": "EPA ecoregions",
     "sentinel2": "Sentinel-2 scenes",
@@ -106,6 +110,29 @@ def to_csv(profile: LandscapeProfile) -> str:
             for year, hectares, share in zip(built.years, t.area_ha, t.percent, strict=True):
                 row("built_type", "impervious", "", t.name, round(hectares, 2), "ha", year)
                 row("built_type", "impervious", "", t.name, round(share, 2), "percent", year)
+    if terrain := profile.terrain.result:
+        for name, spread, unit in (
+            ("Elevation", terrain.elevation_m, "m"),
+            ("Slope", terrain.slope_percent, "percent slope"),
+            ("Slope", terrain.slope_degrees, "degrees"),
+            ("Ruggedness", terrain.ruggedness_m, "m"),
+        ):
+            for measure, value in spread:
+                row("terrain", measure, "", name, round(value, 2), unit)
+        low = terrain.low_slope
+        label = f"Slope of {low.max_percent:g}% or less"
+        row("terrain", "low_slope", "", label, round(low.area_ha, 2), "ha")
+        row("terrain", "low_slope", "", label, round(low.percent, 2), "percent")
+        row("terrain", "low_slope_contiguous", "", label, round(low.patch_area_ha, 2), "ha")
+        row("terrain", "low_slope_contiguous", "", label, low.patch_count, "areas")
+        for category, classes in (
+            ("elevation_band", terrain.elevation_bands),
+            ("slope_class", terrain.slope_classes),
+            ("aspect", terrain.aspect_classes),
+        ):
+            for c in classes:
+                row("terrain", category, "", c.name, round(c.area_ha, 2), "ha")
+                row("terrain", category, "", c.name, round(c.percent, 2), "percent")
     for module in ("biomes", "ecoregions"):
         if ecology := getattr(profile, module).result:
             for g in ecology.groups:
@@ -212,7 +239,7 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 def _cog(
     data: np.ndarray,
-    raster: CategoricalRaster,
+    raster: CategoricalRaster | ElevationRaster,
     nodata: int,
     tags: dict[str, str],
     colors: dict[int, tuple[int, int, int, int]] | None = None,
@@ -257,6 +284,17 @@ def to_change_geotiff(before: CategoricalRaster, after: CategoricalRaster, aoi: 
         "times 100 plus the later code.",
     }
     return _cog(change_codes(before, after, aoi), after, CHANGE_NODATA, tags)
+
+
+def to_terrain_geotiff(raster: ElevationRaster, aoi: AOI, surface: str) -> bytes:
+    """Clipped elevation in meters or slope in percent."""
+    terrain = Terrain(raster, aoi)
+    values, known = raster.data, terrain.known
+    if surface == "slope":
+        values, known = terrain.slope, terrain.inside
+    data = np.where(known, values, NO_ELEVATION).astype(np.float32)
+    unit = "percent slope" if surface == "slope" else "meters, NAVD 88"
+    return _cog(data, raster, NO_ELEVATION, {"surface": surface, "unit": unit})
 
 
 def to_map_png(

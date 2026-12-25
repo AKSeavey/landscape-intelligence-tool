@@ -84,6 +84,21 @@
 <div class="scroll"><table><thead><tr><th>Impervious surface (ha)</th>{% for year, _, _ in charts[key].ticks %}<th class="n">{{ year }}</th>{% endfor %}</tr></thead><tbody>
 {% for t in r.types %}<tr><td><span class="swatch" style="background:{{ t.color }}"></span>{{ t.name }}</td>{% for _, _, i in charts[key].ticks %}<td class="n">{{ "{:,.0f}".format(t.area_ha[i]) }}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
+{% elif key == "terrain" %}
+{% set r = m.result %}
+<p>Elevation runs from {{ "{:,.0f}".format(r.elevation_m.min) }} to {{ "{:,.0f}".format(r.elevation_m.max) }} m ({{ "{:,.0f}".format(r.elevation_m.min * 3.28084) }} to {{ "{:,.0f}".format(r.elevation_m.max * 3.28084) }} ft), a difference of {{ "{:,.0f}".format(r.relief_m) }} m. Half of the mapped area slopes {{ "%.1f"|format(r.slope_percent.median) }}% ({{ "%.1f"|format(r.slope_degrees.median) }}&deg;) or less, and a tenth is steeper than {{ "%.1f"|format(r.slope_percent.p90) }}% ({{ "%.1f"|format(r.slope_degrees.p90) }}&deg;). The median ruggedness index is {{ "%.1f"|format(r.ruggedness_m.median) }} m.</p>
+<h3>Low-slope land</h3>
+<p>{{ "{:,.1f}".format(r.low_slope.area_ha) }} ha ({{ "%.1f"|format(r.low_slope.percent) }}%) slopes {{ "%g"|format(r.low_slope.max_percent) }}% or less. {{ "{:,}".format(r.low_slope.patch_count) }} contiguous {{ "area is" if r.low_slope.patch_count == 1 else "areas are" }} at least {{ "%g"|format(r.low_slope.min_patch_ha) }} ha, with {{ "{:,.1f}".format(r.low_slope.patch_area_ha) }} ha in total. This includes water and land that is already built, and low slope alone does not make land suitable for building.</p>
+{% if r.low_slope.largest %}<div class="scroll"><table><thead><tr><th>Largest contiguous areas</th><th class="n">Hectares</th><th class="n">Point inside (latitude, longitude)</th></tr></thead><tbody>
+{% for a in r.low_slope.largest %}<tr><td>{{ loop.index }}</td><td class="n">{{ "{:,.1f}".format(a.area_ha) }}</td><td class="n">{{ "%.5f, %.5f"|format(a.location[1], a.location[0]) }}</td></tr>
+{% endfor %}</tbody></table></div>{% endif %}
+{% for label, classes in (("Slope", r.slope_classes), ("Direction the slope faces", r.aspect_classes), ("Elevation", r.elevation_bands)) %}
+<h3>{{ label }}</h3>
+<div class="bar">{% for c in classes %}<span style="background:{{ c.color }};width:{{ c.percent }}%"></span>{% endfor %}</div>
+<div class="scroll"><table><thead><tr><th>{{ label }}</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>
+{% for c in classes %}<tr><td><span class="swatch" style="background:{{ c.color }}"></span>{{ c.name }}</td><td class="n">{{ "{:,.1f}".format(c.area_ha) }}</td><td class="n">{{ "<0.1" if 0 < c.percent < 0.05 else "%.1f"|format(c.percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% endfor %}
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>
 <div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>

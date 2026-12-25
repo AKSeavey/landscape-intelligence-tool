@@ -1,3 +1,6 @@
+export const ACRES_PER_HECTARE = 2.471053814671653
+export const FEET_PER_METER = 3.280839895
+
 export const area = (value: number) =>
   value.toLocaleString('en-US', { maximumFractionDigits: value < 100 ? 1 : 0 })
 
