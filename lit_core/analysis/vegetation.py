@@ -73,7 +73,8 @@ def index_values(image: Reflectance, layer: str) -> NDArray[np.float32]:
 
 def _codes(values: NDArray[np.float32], layer: str) -> NDArray[np.uint8]:
     limits = [low for low, _, _ in INDICES[layer].classes[1:]]
-    return np.digitize(values, limits).astype(np.uint8)
+    # Water needs NDWI above 0. The other classes include their lower limit.
+    return np.digitize(values, limits, right=layer == "ndwi").astype(np.uint8)
 
 
 def analyze_vegetation(image: Reflectance, aoi: AOI, scenes: list[SceneFiles]) -> VegetationResult:

@@ -9,6 +9,7 @@ from affine import Affine
 from rasterio.io import MemoryFile
 
 from lit_core import export
+from lit_core.analysis import vegetation
 from lit_core.analysis.vegetation import (
     COMPOSITES,
     INDICES,
@@ -208,3 +209,9 @@ def test_coarse_pixels_with_any_cloud_are_left_out(make_client, monkeypatch):
     grid = sentinel.Grid(np.zeros((2, 2), np.float32), Affine(40, 0, 0, 0, -40, 0), "EPSG:32613")
     clear = provider._clear([sentinel.scene_files(sentinel_item())], grid)
     assert clear.tolist() == [[False, True], [True, True]]
+
+
+def test_zero_ndwi_is_land():
+    values = np.array([-0.1, 0, 0.1], np.float32)
+    assert vegetation._codes(values, "ndwi").tolist() == [0, 0, 1]
+    assert vegetation._codes(values, "ndmi").tolist() == [1, 2, 2]
