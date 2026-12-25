@@ -234,6 +234,7 @@ def test_totals_match_the_map_when_one_index_is_undefined(make_client):
 
 
 def test_every_catalog_page_is_read(make_client, monkeypatch):
+    matched = 5
     pages = {
         None: [sentinel_item("WEST"), sentinel_item("EAST")],
         "2": [sentinel_item("SOUTH"), sentinel_item("OLD", "2026-06-20")],
@@ -244,7 +245,8 @@ def test_every_catalog_page_is_read(make_client, monkeypatch):
         token = json.loads(request.content).get("next")
         following = {None: "2", "2": "3"}.get(token)
         links = [{"rel": "next", "body": {"next": following}}] if following else []
-        return httpx.Response(200, json={"features": pages[token], "links": links})
+        body = {"features": pages[token], "links": links, "numberMatched": matched}
+        return httpx.Response(200, json=body)
 
     provider = SentinelPixelProvider(make_client(handler))
     found = [i["id"] for i in provider._search(AREA, *WINDOW)]
@@ -252,3 +254,7 @@ def test_every_catalog_page_is_read(make_client, monkeypatch):
     # A search that is cut short drops the day that may be incomplete.
     monkeypatch.setattr(sentinel, "MAX_PAGES", 2)
     assert [i["id"] for i in provider._search(AREA, *WINDOW)] == ["WEST", "EAST", "SOUTH"]
+    # Reaching the limit with every scene in hand keeps them all.
+    matched = 4
+    provider = SentinelPixelProvider(make_client(handler))
+    assert len(provider._search(AREA, WINDOW[0], WINDOW[1], 50)) == 4

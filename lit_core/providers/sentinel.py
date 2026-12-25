@@ -224,7 +224,8 @@ class SentinelPixelProvider:
                 raise ProviderError("The Sentinel-2 catalog returned an unusable response.")
             items += found
             link = next((k for k in page.get("links", []) if k.get("rel") == "next"), None)
-            if not found or link is None:
+            # The last page can still link to an empty one.
+            if not found or link is None or len(items) == page.get("numberMatched"):
                 return items
             body = {**body, "next": link["body"]["next"]}
         # The oldest day may be cut in half.
