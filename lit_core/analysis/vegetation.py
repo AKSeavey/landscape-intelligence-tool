@@ -91,10 +91,14 @@ def analyze_vegetation(image: Reflectance, aoi: AOI, scenes: list[SceneFiles]) -
 
     def classes(name: str) -> list[TerrainClass]:
         labels = INDICES[name].classes
-        counts = np.bincount(_codes(values[name], name)[shown], minlength=len(labels))
+        known = values[name][inside & np.isfinite(values[name])]
+        counts = np.bincount(_codes(known, name), minlength=len(labels))
         return [
             TerrainClass(
-                name=label, color=color, area_ha=int(n) * pixel_ha, percent=int(n) / count * 100
+                name=label,
+                color=color,
+                area_ha=int(n) * pixel_ha,
+                percent=int(n) / known.size * 100,
             )
             for (_, label, color), n in zip(labels, counts, strict=True)
         ]
@@ -124,9 +128,9 @@ def analyze_vegetation(image: Reflectance, aoi: AOI, scenes: list[SceneFiles]) -
         scenes=scenes,
         pixel_size_m=pixel,
         clear_percent=clear,
-        ndvi=Spread.of(values["ndvi"][shown]),
+        ndvi=Spread.of(values["ndvi"][inside & np.isfinite(values["ndvi"])]),
         ndvi_classes=classes("ndvi"),
-        ndmi=Spread.of(values["ndmi"][shown]),
+        ndmi=Spread.of(values["ndmi"][inside & np.isfinite(values["ndmi"])]),
         ndmi_classes=classes("ndmi"),
         water_ha=water.area_ha,
         water_percent=water.percent,

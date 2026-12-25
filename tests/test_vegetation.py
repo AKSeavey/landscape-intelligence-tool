@@ -1,5 +1,6 @@
 import csv
 import io
+from dataclasses import replace
 from datetime import date
 
 import httpx
@@ -10,6 +11,7 @@ from rasterio.io import MemoryFile
 
 from lit_core import export
 from lit_core.analysis import vegetation
+from lit_core.analysis.land_cover import aoi_mask
 from lit_core.analysis.vegetation import (
     COMPOSITES,
     INDICES,
@@ -215,3 +217,16 @@ def test_zero_ndwi_is_land():
     values = np.array([-0.1, 0, 0.1], np.float32)
     assert vegetation._codes(values, "ndwi").tolist() == [0, 0, 1]
     assert vegetation._codes(values, "ndmi").tolist() == [1, 2, 2]
+
+
+def test_totals_match_the_map_when_one_index_is_undefined(make_client):
+    image, scenes = load(make_client(catalog(sentinel_item())))
+    dark = np.zeros(image.clear.shape, bool)
+    dark[:, ::2] = True
+    # No red or near infrared: NDVI is undefined, but NDWI says water.
+    bands = {n: np.where(dark & (n in ("red", "nir")), 0, b) for n, b in image.bands.items()}
+    image = replace(image, bands=bands)
+    result = analyze_vegetation(image, AREA, scenes)
+    mapped = (vegetation.vegetation_map(image, "ndwi").data == 1) & aoi_mask(image, AREA)
+    assert result.water_ha == pytest.approx(mapped.sum() * image.transform.a**2 / 10_000)
+    assert result.water_ha > 0
