@@ -1,18 +1,24 @@
-import { useState } from 'react'
-import type { LandCoverSeries } from './api'
+import { type ReactNode, useState } from 'react'
+import type { SeriesItem } from './api'
 import { percent } from './format'
 
 interface Props {
-  result: LandCoverSeries
+  years: number[]
+  items: SeriesItem[]
+  heading: string
+  label: string
+  /** End the axis just above the data instead of at 100%. */
+  fit?: boolean
   year: number
   onYear: (year: number) => void
+  summary?: (index: number) => ReactNode
 }
 
-export function TimeChart({ result, year, onYear }: Props) {
-  const [detailed, setDetailed] = useState(false)
+export function TimeChart(props: Props) {
+  const { years, items, heading, label, fit, year, onYear, summary } = props
   const [hover, setHover] = useState<number | null>(null)
-  const { years } = result
-  const items = detailed ? result.classes : result.groups
+  const peak = Math.max(...years.map((_, i) => items.reduce((sum, s) => sum + s.percent[i], 0)))
+  const limit = fit ? ([1, 2, 5, 10, 20, 40, 60, 80].find((n) => n >= peak) ?? 100) : 100
   const first = years[0]
   const span = Math.max(1, years[years.length - 1] - first)
   const x = (value: number) => ((value - first) / span) * 100
@@ -23,9 +29,9 @@ export function TimeChart({ result, year, onYear }: Props) {
 
   const base = years.map(() => 0)
   const shapes = items.map((item) => {
-    const lower = years.map((y, i) => `${x(y)},${100 - base[i]}`)
+    const lower = years.map((y, i) => `${x(y)},${100 - (base[i] / limit) * 100}`)
     item.percent.forEach((value, i) => (base[i] += value))
-    const upper = years.map((y, i) => `${x(y)},${100 - base[i]}`)
+    const upper = years.map((y, i) => `${x(y)},${100 - (base[i] / limit) * 100}`)
     return { name: item.name, color: item.color, points: [...upper, ...lower.reverse()].join(' ') }
   })
 
@@ -35,12 +41,14 @@ export function TimeChart({ result, year, onYear }: Props) {
   }
   return (
     <>
+      {summary?.(index)}
+      {fit && <p className="hint">The top of the graph is {limit}% of the mapped area.</p>}
       <svg
         className="time-chart"
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         role="img"
-        aria-label={`Share of each land cover ${detailed ? 'class' : 'group'} by year`}
+        aria-label={`${label} by year`}
         onPointerMove={(e) => setHover(pick(e))}
         onPointerLeave={() => setHover(null)}
         onPointerUp={(e) => onYear(pick(e))}
@@ -56,7 +64,7 @@ export function TimeChart({ result, year, onYear }: Props) {
       <table>
         <thead>
           <tr>
-            <th scope="col">{detailed ? 'Class' : 'Broad group'}</th>
+            <th scope="col">{heading}</th>
             <th scope="col" className="n">{shown}</th>
           </tr>
         </thead>
@@ -72,9 +80,6 @@ export function TimeChart({ result, year, onYear }: Props) {
           ))}
         </tbody>
       </table>
-      <button type="button" className="link" onClick={() => setDetailed(!detailed)}>
-        Show {detailed ? 'broad groups' : 'detailed classes'}
-      </button>
     </>
   )
 }

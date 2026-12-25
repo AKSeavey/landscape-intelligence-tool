@@ -5,7 +5,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 T = TypeVar("T")
 
 
@@ -128,6 +128,28 @@ class LandCoverSeriesResult(Contract):
     warnings: list[str] = []
 
 
+class ImperviousResult(Contract):
+    """Lists line up with years."""
+
+    years: list[int]
+    average_percent: list[float] = Field(description="Average impervious cover of the mapped area")
+    surface_ha: list[float] = Field(description="Area of the impervious surface itself")
+    bands: list[SeriesItem] = Field(description="Land grouped by how impervious it is")
+    method: str
+    warnings: list[str] = []
+
+
+class BuiltTypeResult(Contract):
+    """Impervious surface split into roads and everything else. Lists line up with years."""
+
+    years: list[int]
+    types: list[SeriesItem] = Field(
+        description="Impervious area, with its share of the mapped area"
+    )
+    method: str
+    warnings: list[str] = []
+
+
 class EcoregionOverlap(Contract):
     system: Literal["RESOLVE 2017", "EPA Level IV"]
     code: str
@@ -220,6 +242,8 @@ class LandscapeProfile(Contract):
     land_cover: ModuleOutcome[LandCoverResult]
     land_cover_change: ModuleOutcome[LandCoverChangeResult]
     land_cover_series: ModuleOutcome[LandCoverSeriesResult]
+    impervious: ModuleOutcome[ImperviousResult]
+    built_type: ModuleOutcome[BuiltTypeResult]
     biomes: ModuleOutcome[EcologyResult]
     ecoregions: ModuleOutcome[EcologyResult]
     sentinel2: ModuleOutcome[ImageryResult]

@@ -13,16 +13,12 @@ from rasterio.errors import RasterioError
 from rasterio.io import MemoryFile
 from shapely.geometry import box, shape
 
-from lit_core.catalog import ANNUAL_NLCD
+from lit_core.catalog import ANNUAL_NLCD, BUILT_TYPE, IMPERVIOUS
 from lit_core.contracts import AOI
 from lit_core.errors import CoverageError, ProviderError
 from lit_core.geometry import project
 from lit_core.http import DataClient
 from lit_core.providers.base import CategoricalRaster, ClassInfo, cite
-
-_WORKSPACE = "mrlc_Land-Cover-Native_conus_year_data"
-_LAYER = "Land-Cover-Native_conus_year_data"
-_URL = f"https://www.mrlc.gov/geoserver/{_WORKSPACE}/wcs"
 
 CRS = "EPSG:5070"
 PIXEL = 30
@@ -50,6 +46,28 @@ LEGEND = {
     95: ClassInfo("Emergent Herbaceous Wetlands", "Wetlands", "#6c9fb8"),
 }
 
+# Highest percentage in each band, and its color.
+IMPERVIOUS_BANDS = {
+    0: "#eef0ec",
+    20: "#dcc6ea",
+    40: "#c495e0",
+    60: "#a765d0",
+    80: "#8336b8",
+    100: "#561184",
+}
+
+
+def _impervious_legend() -> dict[int, ClassInfo]:
+    legend, low = {}, 0
+    for high, color in IMPERVIOUS_BANDS.items():
+        band = f"{low}-{high}% impervious" if high else "No impervious surface"
+        legend |= {v: ClassInfo(f"{v}%", band, color) for v in range(low, high + 1)}
+        low = high + 1
+    return legend
+
+
+IMPERVIOUS_LEGEND = _impervious_legend()
+
 
 def snapped_window(bounds: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
     """Expand bounds outward to whole pixels on the native NLCD grid."""
@@ -62,20 +80,33 @@ def snapped_window(bounds: tuple[float, float, float, float]) -> tuple[int, int,
     )
 
 
+BUILT_TYPE_LEGEND = {
+    0: ClassInfo("Not built", "Not built", "#eef0ec"),
+    1: ClassInfo("Roads", "Roads", "#2171b5"),
+    2: ClassInfo("Other built surfaces", "Other built surfaces", "#e8a33d"),
+}
+
+
 class AnnualNLCDProvider:
     classification_system = "Annual NLCD (modified Anderson Level II)"
+    layer = "Land-Cover-Native_conus_year_data"
+    legend = LEGEND
+    dataset = ANNUAL_NLCD
+    empty = (0, NODATA)
 
     def __init__(self, client: DataClient):
         self.client = client
+        self.workspace = f"mrlc_{self.layer}"
+        self.url = f"https://www.mrlc.gov/geoserver/{self.workspace}/wcs"
 
     def years(self) -> list[int]:
         fetched = self.client.get(
-            _URL,
+            self.url,
             {
                 "service": "WCS",
                 "version": "2.0.1",
                 "request": "DescribeCoverage",
-                "coverageId": f"{_WORKSPACE}__{_LAYER}",
+                "coverageId": f"{self.workspace}__{self.layer}",
             },
             ttl_seconds=86_400,
         )
@@ -102,12 +133,12 @@ class AnnualNLCDProvider:
         x0, y0, x1, y1 = snapped_window(footprint.bounds)
         width, height = (x1 - x0) // PIXEL, (y1 - y0) // PIXEL
         fetched = self.client.get(
-            _URL,
+            self.url,
             {
                 "service": "WCS",
                 "version": "1.0.0",
                 "request": "GetCoverage",
-                "coverage": f"{_WORKSPACE}:{_LAYER}",
+                "coverage": f"{self.workspace}:{self.layer}",
                 "crs": CRS,
                 "bbox": f"{x0},{y0},{x1},{y1}",
                 "width": width,
@@ -122,21 +153,41 @@ class AnnualNLCDProvider:
                 origin = (dataset.transform.c, dataset.transform.f)
         except RasterioError as exc:
             self.client.forget(fetched)
-            raise ProviderError("MRLC returned an error instead of a land cover raster.") from exc
+            raise ProviderError("MRLC returned an error instead of a raster.") from exc
         misaligned = max(abs(origin[0] - x0), abs(origin[1] - y1)) > 1
-        unknown = set(np.unique(data).tolist()) - LEGEND.keys() - {0, NODATA}
+        unknown = set(np.unique(data).tolist()) - self.legend.keys() - set(self.empty)
         if data.shape != (height, width) or data.dtype != np.uint8 or misaligned or unknown:
             self.client.forget(fetched)
-            raise ProviderError("MRLC returned a land cover raster that failed validation.")
+            raise ProviderError("MRLC returned a raster that failed validation.")
 
-        data = np.where(data == 0, NODATA, data).astype(np.uint8)
+        data = np.where(np.isin(data, self.empty), NODATA, data).astype(np.uint8)
         return CategoricalRaster(
             data=data,
             transform=Affine(PIXEL, 0, x0, 0, -PIXEL, y1),
             crs=CRS,
             nodata=NODATA,
-            legend=LEGEND,
+            legend=self.legend,
             classification_system=self.classification_system,
             year=year,
-            source=cite(ANNUAL_NLCD, fetched, vintage=str(year)),
+            source=cite(self.dataset, fetched, vintage=str(year)),
         )
+
+
+class ImperviousProvider(AnnualNLCDProvider):
+    """Percent of each pixel covered by pavement, rooftops and other built surfaces."""
+
+    classification_system = "Annual NLCD fractional impervious surface (percent)"
+    layer = "Fractional-Impervious-Surface-Native_conus_year_data"
+    legend = IMPERVIOUS_LEGEND
+    dataset = IMPERVIOUS
+    empty = (NODATA,)
+
+
+class BuiltTypeProvider(AnnualNLCDProvider):
+    """Whether each developed pixel is a road or another built surface."""
+
+    classification_system = "Annual NLCD impervious descriptor"
+    layer = "Impervious-Descriptor-Native_conus_year_data"
+    legend = BUILT_TYPE_LEGEND
+    dataset = BUILT_TYPE
+    empty = (NODATA,)

@@ -84,7 +84,9 @@ def respond(request: httpx.Request) -> httpx.Response:
                 for y in (1985, 2024, 2025)
             )
             return httpx.Response(200, text=times)
-        return httpx.Response(200, content=geotiff(params))
+        fills = {"Fractional-Impervious": 25, "Impervious-Descriptor": 1}
+        fill = next((v for k, v in fills.items() if k in params["coverage"]), None)
+        return httpx.Response(200, content=geotiff(params, fill))
     if host == "data-gis.unep-wcmc.org":
         return httpx.Response(200, json={"features": RESOLVE_REGIONS})
     if host == "geodata.epa.gov":

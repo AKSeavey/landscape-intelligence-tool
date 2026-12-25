@@ -12,14 +12,21 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
-import { type AOI, getMapImage, landCoverPath, type Profile } from './api'
+import { annualPath, type AOI, getMapImage, isAnnual, type Profile } from './api'
 import { regionColor } from './format'
 import type { Compare } from './MapTools'
 
 setWorkerUrl(workerUrl)
 
 export type DrawMode = 'polygon' | 'rectangle'
-export type Layer = 'land_cover' | 'land_cover_change' | 'biomes' | 'ecoregions' | 'none'
+export type Layer =
+  | 'land_cover'
+  | 'land_cover_change'
+  | 'impervious'
+  | 'built_type'
+  | 'biomes'
+  | 'ecoregions'
+  | 'none'
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const SATELLITE =
@@ -258,12 +265,13 @@ export function MapView(props: Props) {
   }, [map, satellite])
 
   let path: string | null = null
-  if (profile && layer === 'land_cover' && profile.land_cover.result && year) {
-    path = landCoverPath(profile.id, compare?.left ?? year)
+  let rightPath: string | null = null
+  if (profile && isAnnual(layer) && profile[layer].result && year) {
+    path = annualPath(profile.id, layer, compare?.left ?? year)
+    if (compare) rightPath = annualPath(profile.id, layer, compare.right)
   } else if (profile && layer === 'land_cover_change' && profile.land_cover_change.result) {
     path = `${profile.id}/land-cover-change.png`
   }
-  const rightPath = path && profile && compare ? landCoverPath(profile.id, compare.right) : null
   const loads = useImageLayer(map, 'land-cover', 'clip-right', path, callbacks)
   const rightLoads = useImageLayer(map, 'land-cover-right', 'clip-end', rightPath, callbacks)
 

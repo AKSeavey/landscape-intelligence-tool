@@ -52,7 +52,11 @@ def service(years, broken):
             return httpx.Response(200, text=text)
         if int(params["time"][:4]) in broken:
             return httpx.Response(404)
-        return httpx.Response(200, content=geotiff(params))
+        return (
+            respond(request)
+            if "Impervious" in params["coverage"]
+            else httpx.Response(200, content=geotiff(params))
+        )
 
     return handler
 
@@ -76,4 +80,6 @@ def test_an_outage_stops_the_series_early(make_client):
     profile = LandscapeEngine(make_client(counting)).characterize(ProfileRequest(geometry=SQUARE))
     assert profile.land_cover_series.status == "error"
     assert profile.land_cover.status == "ok"
-    assert len([r for r in requested if r.url.params.get("request") == "GetCoverage"]) < 15
+    assert profile.impervious.status == profile.built_type.status == "error"
+    for layer in ("Land-Cover", "Fractional", "Descriptor"):
+        assert len([r for r in requested if layer in r.url.params.get("coverage", "")]) < 15

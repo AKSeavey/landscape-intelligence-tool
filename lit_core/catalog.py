@@ -21,6 +21,35 @@ ANNUAL_NLCD = SourceRef(
     ],
 )
 
+IMPERVIOUS = SourceRef(
+    **ANNUAL_NLCD.model_dump(exclude={"id", "title", "limitations"}),
+    id="annual-nlcd-impervious",
+    title="Annual National Land Cover Database: Fractional Impervious Surface",
+    limitations=[
+        "Covers the conterminous United States only in this version of LIT.",
+        "Values are modeled from Landsat and contain error. Verify against imagery or a site "
+        "survey before using them for drainage or permit calculations.",
+        "Only pixels mapped as developed have a value above zero. A lone building or narrow "
+        "road in open land can be missed.",
+        "This is total impervious surface. It does not show whether runoff reaches a storm drain "
+        "or soaks into nearby soil.",
+        "Maps represent about July 1. Later construction appears in the next year's map.",
+    ],
+)
+
+BUILT_TYPE = SourceRef(
+    **ANNUAL_NLCD.model_dump(exclude={"id", "title", "limitations"}),
+    id="annual-nlcd-impervious-descriptor",
+    title="Annual National Land Cover Database: Impervious Descriptor",
+    limitations=[
+        "Covers the conterminous United States only in this version of LIT.",
+        "Each 30 m pixel is labeled either road or other built surface. A road pixel can also "
+        "hold sidewalks, driveways or roofs, so the split is approximate.",
+        "Labels come from a model, not a road inventory. Narrow or unpaved roads can be missed.",
+        "Maps represent about July 1. Later construction appears in the next year's map.",
+    ],
+)
+
 CHANGE_LIMITATIONS = [
     "Accuracy at detecting annual change is low. Water gain and loss, forest loss and shrubland "
     "gain scored best. Most other change types scored below 40%, even when a two-year timing "
@@ -92,4 +121,4 @@ LANDSAT = SourceRef(
     ],
 )
 
-CATALOG = [ANNUAL_NLCD, RESOLVE, EPA_ECOREGIONS, SENTINEL2, LANDSAT]
+CATALOG = [ANNUAL_NLCD, IMPERVIOUS, BUILT_TYPE, RESOLVE, EPA_ECOREGIONS, SENTINEL2, LANDSAT]
