@@ -2,7 +2,6 @@ import type { Geometry } from 'geojson'
 import type { Map as MapLibre } from 'maplibre-gl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  annualPath,
   type AnnualLayer,
   type AOI,
   createProfile,
@@ -12,6 +11,8 @@ import {
   getYears,
   isAnnual,
   isTerrain,
+  isVegetation,
+  layerImages,
   type Profile,
   type ProfileOptions,
   type Scene,
@@ -20,7 +21,7 @@ import {
   validateArea,
 } from './api'
 import { AreaForm } from './AreaForm'
-import { area, regionColor } from './format'
+import { area, day, regionColor } from './format'
 import { type ImageDetails, saveMapImage } from './mapImage'
 import { type Compare, CropOverlay, type Rect, SaveMenu, SwipeBar, TimeControls } from './MapTools'
 import { type DrawMode, type Layer, MapView } from './MapView'
@@ -39,10 +40,18 @@ const LAYERS: [Layer, string][] = [
   ['aspect', 'Slope direction (aspect)'],
   ['hillshade', 'Hillshade'],
   ['low_slope', 'Low-slope land'],
+  ['ndvi', 'Greenness (NDVI)'],
+  ['ndmi', 'Moisture (NDMI)'],
+  ['ndwi', 'Likely open water (NDWI)'],
+  ['true_color', 'Satellite, true color'],
+  ['false_color', 'Satellite, false color'],
   ['biomes', 'Biomes and ecoregions'],
   ['ecoregions', 'EPA ecoregions'],
   ['none', 'No layer'],
 ]
+
+const list = (classes: TerrainClass[]) =>
+  classes.filter((c) => c.percent > 0).map((c) => ({ color: c.color, label: c.name }))
 
 function legendFor(profile: Profile, layer: Layer, years: number[]): ImageDetails['legend'] {
   const cover = profile.land_cover.result
@@ -62,11 +71,19 @@ function legendFor(profile: Profile, layer: Layer, years: number[]): ImageDetail
   if (layer === 'built_type' && profile.built_type.result) {
     return profile.built_type.result.types.map((t) => ({ color: t.color, label: t.name }))
   }
+  if (isVegetation(layer) && profile.vegetation.result) {
+    const plants = profile.vegetation.result
+    return {
+      ndvi: list(plants.ndvi_classes),
+      ndmi: list(plants.ndmi_classes),
+      ndwi: [{ color: '#1f6fc0', label: 'Likely open water' }],
+      true_color: [],
+      false_color: [{ color: '#d23c3c', label: 'Red tones: growing plants' }],
+    }[layer]
+  }
   if (isTerrain(layer) && profile.terrain.result) {
     const terrain = profile.terrain.result
     const { max_percent, min_patch_ha } = terrain.low_slope
-    const list = (classes: TerrainClass[]) =>
-      classes.filter((c) => c.percent > 0).map((c) => ({ color: c.color, label: c.name }))
     return {
       elevation: list(terrain.elevation_bands),
       slope: list(terrain.slope_classes),
@@ -100,6 +117,7 @@ export function App() {
     imagery_end: isoDay(0),
     max_cloud_percent: 20,
     low_slope_percent: 5,
+    vegetation_dates: 'summer',
   }))
   const [drawMode, setDrawMode] = useState<DrawMode | null>(null)
   const [aoi, setAoi] = useState<AOI | null>(null)
@@ -114,7 +132,7 @@ export function App() {
   const [mapYear, setMapYear] = useState<number | null>(null)
   const [compare, setCompare] = useState<Compare | null>(null)
   const [position, setPosition] = useState(0.5)
-  const [shown, setShown] = useState<Record<string, string>>({})
+  const [shown, setShown] = useState<Record<string, string | null>>({})
   const [cropping, setCropping] = useState(false)
   const [saving, setSaving] = useState(false)
   const running = useRef<AbortController | null>(null)
@@ -200,15 +218,12 @@ export function App() {
     setLayer(on)
   }, [])
   const onShown = useCallback(
-    (id: string, path: string) => setShown((current) => ({ ...current, [id]: path })),
+    (id: string, path: string | null) => setShown((current) => ({ ...current, [id]: path })),
     [],
   )
-  const isShown = (id: string, wanted: number) =>
-    shown[id] === annualPath(profile!.id, annual!, wanted)
-  const yearsShown =
-    !timed ||
-    (isShown('land-cover', swipe?.left ?? year) &&
-      (!swipe || isShown('land-cover-right', swipe.right)))
+  const [image, rightImage] = layerImages(profile, layer, year, swipe)
+  const imagesShown =
+    (shown['land-cover'] ?? null) === image && (shown['land-cover-right'] ?? null) === rightImage
   const cancelCrop = useCallback(() => setCropping(false), [])
 
   async function saveImage(rect: Rect | null) {
@@ -216,7 +231,7 @@ export function App() {
     setCropping(false)
     setSaving(true)
     setError('')
-    const module = isTerrain(layer) ? 'terrain' : layer
+    const module = isTerrain(layer) ? 'terrain' : isVegetation(layer) ? 'vegetation' : layer
     const outcome = profile && module !== 'none' ? profile[module] : null
     const visible = outcome?.result ? layer : null
     const divider = position * map.getCanvas().clientWidth
@@ -232,7 +247,8 @@ export function App() {
       shownYears.length > 1
         ? `, ${shownYears[0]} (left) and ${shownYears[1]} (right)`
         : `, ${shownYears[0]}`
-    const when = {
+    const observed = profile?.vegetation.result?.observed
+    const when = isVegetation(layer) && observed ? `, ${day(observed)}` : {
       land_cover: dates,
       impervious: dates,
       built_type: dates,
@@ -316,7 +332,7 @@ export function App() {
             {map && (
               <SaveMenu
                 saving={saving}
-                ready={yearsShown}
+                ready={imagesShown}
                 onView={() => void saveImage(null)}
                 onRectangle={() => setCropping(true)}
               />
@@ -330,7 +346,7 @@ export function App() {
               <TimeControls
                 years={timeline}
                 year={year}
-                shown={yearsShown}
+                shown={imagesShown}
                 compare={swipe}
                 onYear={(next) => showYear(next, annual!)}
                 onCompare={setCompare}
@@ -353,7 +369,7 @@ export function App() {
       <aside ref={panel} className="panel">
         <header>
           <h1>Landscape Intelligence Tool</h1>
-          {!aoi && <p>Choose an area to see its land cover, terrain, ecoregions and satellite imagery.</p>}
+          {!aoi && <p>Choose an area to see its land cover, terrain, vegetation, ecoregions and satellite imagery.</p>}
         </header>
         {error && <p className="error" role="alert">{error}</p>}
         {!aoi && (
@@ -430,6 +446,18 @@ export function App() {
                 value={Number.isNaN(options.max_cloud_percent) ? '' : options.max_cloud_percent}
                 onChange={(e) => update({ max_cloud_percent: e.target.valueAsNumber })}
               />
+            </label>
+            <label className="wide">
+              Vegetation dates
+              <select
+                value={options.vegetation_dates}
+                onChange={(e) =>
+                  update({ vegetation_dates: e.target.value as ProfileOptions['vegetation_dates'] })
+                }
+              >
+                <option value="summer">Latest summer</option>
+                <option value="imagery">Same as the imagery dates below</option>
+              </select>
             </label>
             <label>
               Imagery from

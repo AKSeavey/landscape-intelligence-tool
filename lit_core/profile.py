@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TypeVar
 
 from lit_core import __version__
@@ -16,6 +16,7 @@ from lit_core.analysis.impervious import analyze_built_type, analyze_impervious
 from lit_core.analysis.land_cover import analyze_land_cover
 from lit_core.analysis.series import analyze_series
 from lit_core.analysis.terrain import analyze_terrain, terrain_map
+from lit_core.analysis.vegetation import INDICES, analyze_vegetation, bands_for
 from lit_core.catalog import CHANGE_LIMITATIONS
 from lit_core.contracts import (
     AOI,
@@ -30,8 +31,10 @@ from lit_core.contracts import (
     ModuleOutcome,
     ProfileRequest,
     ResolvedParameters,
+    SceneFiles,
     SourceRef,
     TerrainResult,
+    VegetationResult,
 )
 from lit_core.errors import CoverageError, LITError, ProviderError
 from lit_core.geometry import REPAIR_WARNING, build_aoi
@@ -40,6 +43,7 @@ from lit_core.providers.base import CategoricalRaster, LandCoverProvider
 from lit_core.providers.ecoregions import EPAProvider, ResolveProvider
 from lit_core.providers.elevation import ElevationProvider
 from lit_core.providers.nlcd import AnnualNLCDProvider, BuiltTypeProvider, ImperviousProvider
+from lit_core.providers.sentinel import Reflectance, SentinelPixelProvider
 from lit_core.providers.stac import STACProvider, landsat_provider, sentinel2_provider
 
 T = TypeVar("T")
@@ -57,7 +61,6 @@ DISCLAIMER = (
     "assessment and does not replace field verification."
 )
 NOT_ASSESSED = [
-    "Vegetation indices",
     "Soils",
     "Hydrology",
 ]
@@ -77,6 +80,14 @@ def _run(module: str, work: Callable[[], tuple[T, *tuple[SourceRef, ...]]]) -> M
         return ModuleOutcome(status="error", message="This module failed unexpectedly.")
 
 
+def latest_summer(today: date, latitude: float) -> tuple[date, date]:
+    """The latest summer with at least a month of images."""
+    if latitude < 0:
+        return date(today.year - 1, 12, 1), min(today, date(today.year, 2, 28))
+    year = today.year if today >= date(today.year, 7, 1) else today.year - 1
+    return date(year, 6, 1), min(today, date(year, 8, 31))
+
+
 class LandscapeEngine:
     def __init__(
         self, client: DataClient | None = None, land_cover: LandCoverProvider | None = None
@@ -86,12 +97,13 @@ class LandscapeEngine:
         self.impervious = ImperviousProvider(self.client)
         self.built_type = BuiltTypeProvider(self.client)
         self.elevation = ElevationProvider(self.client)
+        self.pixels = SentinelPixelProvider(self.client)
         self.resolve = ResolveProvider(self.client)
         self.epa = EPAProvider(self.client)
         self.sentinel2 = sentinel2_provider(self.client)
         self.landsat = landsat_provider(self.client)
 
-    def resolve_parameters(self, request: ProfileRequest) -> ResolvedParameters:
+    def resolve_parameters(self, request: ProfileRequest, aoi: AOI) -> ResolvedParameters:
         try:
             years = self.land_cover.years()
         except LITError:
@@ -108,6 +120,9 @@ class LandscapeEngine:
             raise LITError("The imagery start date is after the end date.")
         if (end - start).days > MAX_IMAGERY_DAYS:
             raise LITError("The imagery date range can be at most two years.")
+        summer = request.vegetation_dates == "summer"
+        today = datetime.now(UTC).date()
+        window = latest_summer(today, aoi.centroid[1]) if summer else (start, end)
         return ResolvedParameters(
             land_cover_year=year,
             compare_year=compare,
@@ -115,6 +130,8 @@ class LandscapeEngine:
             imagery_end=end,
             max_cloud_percent=request.max_cloud_percent,
             low_slope_percent=request.low_slope_percent,
+            vegetation_start=window[0],
+            vegetation_end=window[1],
         )
 
     def land_cover_raster(self, aoi: AOI, year: int) -> CategoricalRaster:
@@ -128,6 +145,9 @@ class LandscapeEngine:
 
     def terrain_raster(self, aoi: AOI, layer: str, low_slope_percent: float) -> CategoricalRaster:
         return terrain_map(self.elevation.fetch(aoi), aoi, layer, low_slope_percent)
+
+    def vegetation_image(self, aoi: AOI, scenes: list[SceneFiles], layer: str) -> Reflectance:
+        return self.pixels.fetch(aoi, scenes, bands_for(layer))
 
     def _every_year(
         self, years: list[int], load: Callable[[int], R], analyze: Callable[[Iterator[R]], S]
@@ -195,7 +215,7 @@ class LandscapeEngine:
         aoi = build_aoi(request.geometry, request.name)
         if request.boundary_repaired and REPAIR_WARNING not in aoi.warnings:
             aoi.warnings.append(REPAIR_WARNING)
-        params = self.resolve_parameters(request)
+        params = self.resolve_parameters(request, aoi)
 
         def land_cover() -> tuple[LandCoverResult, SourceRef]:
             raster = current.result()
@@ -230,6 +250,13 @@ class LandscapeEngine:
             raster = self.elevation.fetch(aoi)
             return analyze_terrain(raster, aoi, params.low_slope_percent), raster.source
 
+        def vegetation() -> tuple[VegetationResult, SourceRef]:
+            window = (params.vegetation_start, params.vegetation_end, params.max_cloud_percent)
+            scenes = self.pixels.choose(aoi, *window)
+            names = tuple(dict.fromkeys(b for i in INDICES for b in bands_for(i)))
+            image = self.pixels.fetch(aoi, scenes, names)
+            return analyze_vegetation(image, aoi, scenes), image.source
+
         def ecology(provider: ResolveProvider | EPAProvider) -> tuple[EcologyResult, SourceRef]:
             regions = provider.fetch(aoi)
             return analyze_ecology(regions, aoi), regions.source
@@ -248,7 +275,7 @@ class LandscapeEngine:
             )
             return result, source
 
-        with ThreadPoolExecutor(max_workers=11) as pool:
+        with ThreadPoolExecutor(max_workers=12) as pool:
             current = pool.submit(self.land_cover_raster, aoi, params.land_cover_year)
             jobs = {
                 "land_cover": pool.submit(_run, "land_cover", land_cover),
@@ -263,6 +290,7 @@ class LandscapeEngine:
             }
             jobs["impervious"] = pool.submit(_run, "impervious", impervious)
             jobs["terrain"] = pool.submit(_run, "terrain", terrain)
+            jobs["vegetation"] = pool.submit(_run, "vegetation", vegetation)
             jobs["built_type"] = pool.submit(_run, "built_type", built_type)
             outcomes = {name: job.result().model_dump() for name, job in jobs.items()}
 

@@ -25,6 +25,7 @@ FREE_HOSTS = frozenset(
         "earth-search.aws.element84.com",
         "planetarycomputer.microsoft.com",
         "elevation.nationalmap.gov",
+        "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com",
     }
 )
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
@@ -74,6 +75,17 @@ class DataClient:
     def post(self, url: str, body: dict[str, Any], ttl_seconds: float | None = None) -> Fetched:
         return self._fetch(self._client.build_request("POST", url, json=body), ttl_seconds)
 
+    def size(self, url: str) -> int:
+        """Total bytes of a remote file, read from a one-byte range."""
+        request = self._client.build_request("GET", url, headers={"Range": "bytes=0-0"})
+        return int(self._fetch(request, None, 0).content)
+
+    def get_range(self, url: str, start: int, end: int) -> bytes:
+        """Bytes from start up to, but not including, end."""
+        headers = {"Range": f"bytes={start}-{end - 1}"}
+        request = self._client.build_request("GET", url, headers=headers)
+        return self._fetch(request, None, end - start).content
+
     def forget(self, fetched: Fetched, request_body: bytes = b"") -> None:
         """Drop a cached response that turned out to be unusable."""
         for path in self._paths("GET", fetched.url, request_body):
@@ -83,11 +95,14 @@ class DataClient:
         key = hashlib.sha256(b"\0".join([method.encode(), url.encode(), body])).hexdigest()
         return self.cache / f"{key}.bin", self.cache / f"{key}.json"
 
-    def _fetch(self, request: httpx.Request, ttl: float | None) -> Fetched:
+    def _fetch(self, request: httpx.Request, ttl: float | None, part: int | None = None) -> Fetched:
+        """Set part to the number of bytes asked for, or to 0 to learn the file size."""
         if request.url.scheme != "https" or request.url.host not in FREE_HOSTS:
             raise PolicyError(f"{request.url.host} is not on the list of approved free services.")
         url = str(request.url)
-        data_path, meta_path = self._paths(request.method, url, request.content)
+        data_path, meta_path = self._paths(
+            request.method, url, request.content + request.headers.get("Range", "").encode()
+        )
         try:
             accessed = datetime.fromisoformat(json.loads(meta_path.read_text())["accessed_at"])
             if ttl is None or (datetime.now(UTC) - accessed).total_seconds() < ttl:
@@ -97,7 +112,7 @@ class DataClient:
         except (OSError, ValueError, KeyError):
             pass
 
-        content = self._download(request)
+        content = self._download(request, part)
         accessed = datetime.now(UTC)
         with self._lock:
             self._write(data_path, content)
@@ -105,7 +120,7 @@ class DataClient:
             self._evict()
         return Fetched(content, url, accessed)
 
-    def _download(self, request: httpx.Request) -> bytes:
+    def _download(self, request: httpx.Request, part: int | None = None) -> bytes:
         host = request.url.host
         reason = "no response"
         for attempt in range(ATTEMPTS):
@@ -117,7 +132,7 @@ class DataClient:
                     if response.status_code in RETRY_STATUS:
                         reason = f"HTTP {response.status_code}"
                         continue
-                    if response.status_code != 200:
+                    if response.status_code != (200 if part is None else 206):
                         raise ProviderError(f"{host} returned HTTP {response.status_code}.")
                     chunks, size = [], 0
                     for chunk in response.iter_bytes():
@@ -125,6 +140,14 @@ class DataClient:
                         if size > MAX_RESPONSE_BYTES:
                             raise PolicyError(f"{host} sent more than the transfer limit.")
                         chunks.append(chunk)
+                    if part == 0:
+                        total = response.headers.get("Content-Range", "").rpartition("/")[2]
+                        if not total.isdigit():
+                            raise ProviderError(f"{host} did not report a file size.")
+                        return total.encode()
+                    if part is not None and size != part:
+                        reason = "incomplete response"
+                        continue
                     return b"".join(chunks)
                 finally:
                     response.close()

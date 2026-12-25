@@ -133,6 +133,21 @@ export interface Terrain {
   warnings: string[]
 }
 
+export interface Vegetation {
+  observed: string
+  scenes: { id: string }[]
+  pixel_size_m: number
+  clear_percent: number
+  ndvi: Spread
+  ndvi_classes: TerrainClass[]
+  ndmi: Spread
+  ndmi_classes: TerrainClass[]
+  water_ha: number
+  water_percent: number
+  method: string
+  warnings: string[]
+}
+
 export interface Ecology {
   system: string
   groups: { level: string; name: string; area_ha: number; percent: number }[]
@@ -186,6 +201,7 @@ export interface Profile {
   impervious: Outcome<Impervious>
   built_type: Outcome<BuiltType>
   terrain: Outcome<Terrain>
+  vegetation: Outcome<Vegetation>
   biomes: Outcome<Ecology>
   ecoregions: Outcome<Ecology>
   sentinel2: Outcome<Imagery>
@@ -208,6 +224,7 @@ export interface ProfileOptions {
   imagery_end: string
   max_cloud_percent: number
   low_slope_percent: number
+  vegetation_dates: 'summer' | 'imagery'
 }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -271,14 +288,49 @@ export type TerrainLayer = 'elevation' | 'slope' | 'aspect' | 'hillshade' | 'low
 export const isTerrain = (layer: string): layer is TerrainLayer =>
   ['elevation', 'slope', 'aspect', 'hillshade', 'low_slope'].includes(layer)
 
-export const terrainPath = (id: string, layer: TerrainLayer) =>
+const terrainPath = (id: string, layer: TerrainLayer) =>
   `${id}/terrain/${layer.replace('_', '-')}.png`
 
-export const annualPath = (id: string, layer: AnnualLayer, year: number) =>
+const VEGETATION_LAYERS = ['ndvi', 'ndmi', 'ndwi', 'true_color', 'false_color'] as const
+
+export type VegetationLayer = (typeof VEGETATION_LAYERS)[number]
+
+export const isVegetation = (layer: string): layer is VegetationLayer =>
+  (VEGETATION_LAYERS as readonly string[]).includes(layer)
+
+/** A repeat analysis can pick a newer day, so the run is part of the address. */
+const vegetationPath = ({ id, generated_at }: Profile, layer: VegetationLayer) =>
+  `${id}/vegetation/${layer.replace('_', '-')}.png?run=${encodeURIComponent(generated_at)}`
+
+const annualPath = (id: string, layer: AnnualLayer, year: number) =>
   `${id}/${layer.replace('_', '-')}.png?year=${year}`
 
+/** The images a layer needs: the main one, and the right side of a swipe comparison. */
+export function layerImages(
+  profile: Profile | null,
+  layer: string,
+  year: number | null,
+  compare: { left: number; right: number } | null,
+): [string | null, string | null] {
+  if (!profile) return [null, null]
+  if (isAnnual(layer) && profile[layer].result && year) {
+    return [
+      annualPath(profile.id, layer, compare?.left ?? year),
+      compare && annualPath(profile.id, layer, compare.right),
+    ]
+  }
+  if (layer === 'land_cover_change' && profile.land_cover_change.result) {
+    return [`${profile.id}/land-cover-change.png`, null]
+  }
+  if (isTerrain(layer) && profile.terrain.result) return [terrainPath(profile.id, layer), null]
+  if (isVegetation(layer) && profile.vegetation.result) {
+    return [vegetationPath(profile, layer), null]
+  }
+  return [null, null]
+}
+
 export interface MapImage {
-  url: string
+  picture: Blob
   corners: Corners
 }
 
@@ -288,7 +340,7 @@ export function getMapImage(path: string): Promise<MapImage> {
   let image = images.get(path)
   if (!image) {
     image = request(`/api/profiles/${path}`).then(async (response) => ({
-      url: URL.createObjectURL(await response.blob()),
+      picture: await response.blob(),
       corners: JSON.parse(response.headers.get('X-Corners')!),
     }))
     image.catch(() => images.delete(path))
@@ -297,9 +349,4 @@ export function getMapImage(path: string): Promise<MapImage> {
   return image
 }
 
-export function forgetMapImages() {
-  for (const image of images.values()) {
-    image.then(({ url }) => URL.revokeObjectURL(url), () => undefined)
-  }
-  images.clear()
-}
+export const forgetMapImages = () => images.clear()

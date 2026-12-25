@@ -1,11 +1,14 @@
 """Runs against the real public services: pytest -m network"""
 
+from datetime import date
+
 import pytest
 from rasterio.io import MemoryFile
 from rasterio.transform import array_bounds
 
 from lit_core.analysis.change import change_codes
 from lit_core.analysis.terrain import analyze_terrain
+from lit_core.analysis.vegetation import analyze_vegetation
 from lit_core.contracts import ProfileRequest
 from lit_core.demo import DEMO_AREAS
 from lit_core.geometry import build_aoi
@@ -13,6 +16,7 @@ from lit_core.http import DataClient
 from lit_core.profile import LandscapeEngine
 from lit_core.providers.elevation import ElevationProvider
 from lit_core.providers.nlcd import AnnualNLCDProvider, ImperviousProvider
+from lit_core.providers.sentinel import BANDS, SentinelPixelProvider
 
 pytestmark = pytest.mark.network
 
@@ -72,6 +76,16 @@ def test_impervious_values_agree_with_developed_classes(year):
     ranges = {21: (1, 19), 22: (20, 49), 23: (50, 79), 24: (80, 100)}
     for code, (low, high) in ranges.items():
         assert ((cover == code) == ((percent >= low) & (percent <= high))).all()
+
+
+def test_live_vegetation():
+    aoi = build_aoi(DEMO_AREAS["corrales-bosque"]["geometry"])
+    provider = SentinelPixelProvider(DataClient())
+    scenes = provider.choose(aoi, date(2026, 6, 1), date(2026, 8, 31), 20)
+    image = provider.fetch(aoi, scenes, tuple(BANDS))
+    result = analyze_vegetation(image, aoi, scenes)
+    assert result.clear_percent > 90
+    assert 0.1 < result.ndvi.median < 0.4 < result.ndvi.p90 < 0.9
 
 
 def test_live_terrain():

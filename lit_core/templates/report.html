@@ -99,6 +99,17 @@
 {% for c in classes %}<tr><td><span class="swatch" style="background:{{ c.color }}"></span>{{ c.name }}</td><td class="n">{{ "{:,.1f}".format(c.area_ha) }}</td><td class="n">{{ "<0.1" if 0 < c.percent < 0.05 else "%.1f"|format(c.percent) }}%</td></tr>
 {% endfor %}</tbody></table></div>
 {% endfor %}
+{% elif key == "vegetation" %}
+{% set r = m.result %}
+{% set green = r.ndvi_classes[3].percent + r.ndvi_classes[4].percent %}
+<p>Seen by Sentinel-2 on {{ r.observed }}. {{ "%.1f"|format(green) }}% of the area in view had moderate or dense greenness (NDVI of 0.4 or more). The median NDVI was {{ "%.2f"|format(r.ndvi.median) }} and the median moisture index (NDMI) was {{ "%.2f"|format(r.ndmi.median) }}. Likely open water covered {{ "{:,.1f}".format(r.water_ha) }} ha.</p>
+{% for label, classes in (("Greenness (NDVI)", r.ndvi_classes), ("Moisture (NDMI)", r.ndmi_classes)) %}
+<h3>{{ label }}</h3>
+<div class="bar">{% for c in classes %}<span style="background:{{ c.color }};width:{{ c.percent }}%"></span>{% endfor %}</div>
+<div class="scroll"><table><thead><tr><th>{{ label }}</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>
+{% for c in classes %}<tr><td><span class="swatch" style="background:{{ c.color }}"></span>{{ c.name }}</td><td class="n">{{ "{:,.1f}".format(c.area_ha) }}</td><td class="n">{{ "<0.1" if 0 < c.percent < 0.05 else "%.1f"|format(c.percent) }}%</td></tr>
+{% endfor %}</tbody></table></div>
+{% endfor %}
 {% elif key in ("biomes", "ecoregions") %}
 <p>Mapped ecological context, not observed conditions.</p>
 <div class="scroll"><table><thead><tr><th>Region</th><th>Classification</th><th class="n">Hectares</th><th class="n">Share</th></tr></thead><tbody>

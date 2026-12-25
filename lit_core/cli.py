@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from lit_core import export
+from lit_core.analysis.vegetation import INDICES
 from lit_core.contracts import ProfileRequest
 from lit_core.demo import DEMO_AREAS
 from lit_core.errors import LITError
@@ -21,6 +22,7 @@ def main() -> int:
     parser.add_argument("--year", type=int, help="land cover year, default latest")
     parser.add_argument("--compare-year", type=int, help="earlier year, default first")
     parser.add_argument("--low-slope", type=float, default=5, help="low slope limit in percent")
+    parser.add_argument("--vegetation-dates", choices=("summer", "imagery"), default="summer")
     parser.add_argument("--out", type=Path, default=Path("output"))
     args = parser.parse_args()
     try:
@@ -37,6 +39,7 @@ def main() -> int:
                 land_cover_year=args.year,
                 compare_year=args.compare_year,
                 low_slope_percent=args.low_slope,
+                vegetation_dates=args.vegetation_dates,
             )
         )
         args.out.mkdir(parents=True, exist_ok=True)
@@ -48,7 +51,7 @@ def main() -> int:
         }.items():
             (args.out / f"profile.{suffix}").write_text(render(profile), encoding="utf-8")
         rasters = ("land_cover", "land_cover_change", "impervious", "built_type")
-        for name in (*rasters, "elevation", "slope"):
+        for name in (*rasters, "elevation", "slope", *INDICES):
             (args.out / f"{name}.tif").unlink(missing_ok=True)
         if profile.land_cover.result:
             raster = engine.land_cover_raster(profile.aoi, profile.parameters.land_cover_year)
@@ -69,6 +72,11 @@ def main() -> int:
             for surface in ("elevation", "slope"):
                 content = export.to_terrain_geotiff(dem, profile.aoi, surface)
                 (args.out / f"{surface}.tif").write_bytes(content)
+        if plants := profile.vegetation.result:
+            for index in INDICES:
+                image = engine.vegetation_image(profile.aoi, plants.scenes, index)
+                content = export.to_vegetation_geotiff(image, profile.aoi, index)
+                (args.out / f"{index}.tif").write_bytes(content)
     except (LITError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

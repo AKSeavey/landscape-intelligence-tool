@@ -45,3 +45,8 @@ Annual NLCD land cover confidence is left out. USGS says the scores are not the 
 The USGS elevation service blends many surveys. LIT asks only for the 1/3 arc-second product, or 1 arc-second when the bounding box exceeds 80,000 ha, so one area never mixes resolutions. Images are requested in UTM because it keeps angles true, and aspect is corrected from grid north to true north. Slope, ruggedness, hillshade and grid aspect matched GDAL's `gdaldem` on the Middle Rio Grande transect.
 
 Low-slope land includes water, because the elevation data flattens it. LIT says so beside the result rather than removing water with a second dataset of a different resolution.
+
+## 15. Vegetation from one clear day (2026-12-25)
+Indices come from a single Sentinel-2 day, so every value has one date that can be checked against weather and imagery. The default window is the latest summer, because winter images of dormant plants say little about a site. LIT checks up to three days and uses the one with the clearest view of the area.
+
+Pixels are read by byte range through `DataClient`, not GDAL's own network code, so the free-host list, retry limit and cache still apply. Each scene must also be marked `storage:requester_pays: false`. Landsat pixels wait for the vegetation time series: mixing two sensors in one reading would make values harder to compare.

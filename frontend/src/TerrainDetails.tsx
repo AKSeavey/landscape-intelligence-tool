@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Terrain, TerrainClass, TerrainLayer } from './api'
+import { ClassTable } from './ClassTable'
 import { ACRES_PER_HECTARE, area, FEET_PER_METER, percent } from './format'
 
 interface Props {
@@ -28,7 +29,6 @@ export function TerrainDetails({ result, acres, onShow }: Props) {
     aspect: result.aspect_classes,
     elevation: result.elevation_bands,
   }[view.id as 'slope']
-  const rows = classes.filter((c) => c.percent > 0)
   return (
     <>
       <p>
@@ -49,29 +49,7 @@ export function TerrainDetails({ result, acres, onShow }: Props) {
           </button>
         ))}
       </div>
-      <div className="bar" aria-hidden="true">
-        {rows.map((c) => (
-          <span key={c.name} style={{ background: c.color, width: `${c.percent}%` }} />
-        ))}
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{view.heading}</th>
-            <th scope="col" className="n">{acres ? 'Acres' : 'Hectares'}</th>
-            <th scope="col" className="n">Share</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.name}>
-              <td><i className="swatch" style={{ background: c.color }} />{c.name}</td>
-              <td className="n">{size(c.area_ha)}</td>
-              <td className="n">{percent(c.percent)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ClassTable heading={view.heading} classes={classes} acres={acres} />
       <button type="button" className="link" onClick={() => onShow(view.id)}>
         Show {view.label.toLowerCase()} on map
       </button>

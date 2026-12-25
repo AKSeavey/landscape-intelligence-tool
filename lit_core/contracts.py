@@ -3,9 +3,10 @@
 from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 T = TypeVar("T")
 
 
@@ -157,6 +158,12 @@ class Spread(Contract):
     p90: float = Field(description="90th percentile: a tenth of the area is above this")
     max: float
 
+    @classmethod
+    def of(cls, values: Any) -> "Spread":
+        values = np.asarray(values, np.float64)
+        low, median, p90, high = np.percentile(values, [0, 50, 90, 100])
+        return cls(min=low, median=median, mean=values.mean(), p90=p90, max=high)
+
 
 class TerrainClass(Contract):
     name: str
@@ -192,6 +199,37 @@ class TerrainResult(Contract):
     aspect_classes: list[TerrainClass]
     ruggedness_m: Spread
     low_slope: LowSlope
+    method: str
+    warnings: list[str] = []
+
+
+class BandFile(Contract):
+    """Reflectance is the stored value times scale plus offset."""
+
+    url: str
+    scale: float
+    offset: float
+
+
+class SceneFiles(Contract):
+    id: str
+    platform: str
+    acquired_at: datetime
+    cloud_cover_percent: float
+    bands: dict[str, BandFile]
+
+
+class VegetationResult(Contract):
+    observed: date
+    scenes: list[SceneFiles]
+    pixel_size_m: float
+    clear_percent: float = Field(description="Share of the area with a value for every index")
+    ndvi: Spread
+    ndvi_classes: list[TerrainClass]
+    ndmi: Spread
+    ndmi_classes: list[TerrainClass]
+    water_ha: float
+    water_percent: float
     method: str
     warnings: list[str] = []
 
@@ -271,6 +309,9 @@ class ProfileRequest(Contract):
     low_slope_percent: float = Field(
         5, gt=0, le=100, description="Steepest slope that counts as low slope"
     )
+    vegetation_dates: Literal["summer", "imagery"] = Field(
+        "summer", description="Use the latest summer, or the imagery dates"
+    )
 
 
 class ResolvedParameters(Contract):
@@ -280,6 +321,8 @@ class ResolvedParameters(Contract):
     imagery_end: date
     max_cloud_percent: float
     low_slope_percent: float
+    vegetation_start: date
+    vegetation_end: date
 
 
 class LandscapeProfile(Contract):
@@ -295,6 +338,7 @@ class LandscapeProfile(Contract):
     impervious: ModuleOutcome[ImperviousResult]
     built_type: ModuleOutcome[BuiltTypeResult]
     terrain: ModuleOutcome[TerrainResult]
+    vegetation: ModuleOutcome[VegetationResult]
     biomes: ModuleOutcome[EcologyResult]
     ecoregions: ModuleOutcome[EcologyResult]
     sentinel2: ModuleOutcome[ImageryResult]

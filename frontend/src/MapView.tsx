@@ -12,7 +12,14 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawRectangleMode } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
-import { annualPath, type AOI, getMapImage, isAnnual, isTerrain, type Profile, type TerrainLayer, terrainPath } from './api'
+import {
+  type AOI,
+  getMapImage,
+  layerImages,
+  type Profile,
+  type TerrainLayer,
+  type VegetationLayer,
+} from './api'
 import { regionColor } from './format'
 import type { Compare } from './MapTools'
 
@@ -25,6 +32,7 @@ export type Layer =
   | 'impervious'
   | 'built_type'
   | TerrainLayer
+  | VegetationLayer
   | 'biomes'
   | 'ecoregions'
   | 'none'
@@ -52,7 +60,7 @@ interface Props {
   year: number | null
   compare: Compare | null
   position: number
-  onShown: (layer: string, path: string) => void
+  onShown: (layer: string, path: string | null) => void
   onReady: (map: MapLibre | null) => void
   onError: (message: string) => void
 }
@@ -87,16 +95,18 @@ function useImageLayer(
     if (!path) {
       if (map.getLayer(id)) map.removeLayer(id)
       if (map.getSource(id)) map.removeSource(id)
+      callbacks.current.onShown(id, null)
       return
     }
     let active = true
-    const show = () => getMapImage(path).then(
-      ({ url, corners }) => {
+    const show = async () => {
+      try {
+        const { picture, corners } = await getMapImage(path)
+        // Given a URL, MapLibre would keep showing the old picture while it loads the new one.
+        const image = await createImageBitmap(picture)
         if (!active) return
-        const source = map.getSource<ImageSource>(id)
-        if (source) source.updateImage({ url, coordinates: corners })
-        else {
-          map.addSource(id, { type: 'image', url, coordinates: corners })
+        if (!map.getSource(id)) {
+          map.addSource(id, { type: 'image', coordinates: corners })
           map.addLayer(
             {
               id,
@@ -107,11 +117,13 @@ function useImageLayer(
             before,
           )
         }
+        map.getSource<ImageSource>(id)!.updateImage({ image, coordinates: corners })
         setLoads((n) => n + 1)
         callbacks.current.onShown(id, path)
-      },
-      (error: Error) => active && callbacks.current.onError(error.message),
-    )
+      } catch (error) {
+        if (active) callbacks.current.onError((error as Error).message)
+      }
+    }
     // Skip years that a fast slider drag only passes over.
     const timer = setTimeout(show, map.getSource(id) ? SETTLE_MS : 0)
     return () => {
@@ -265,16 +277,7 @@ export function MapView(props: Props) {
     map?.setLayoutProperty('satellite', 'visibility', satellite ? 'visible' : 'none')
   }, [map, satellite])
 
-  let path: string | null = null
-  let rightPath: string | null = null
-  if (profile && isAnnual(layer) && profile[layer].result && year) {
-    path = annualPath(profile.id, layer, compare?.left ?? year)
-    if (compare) rightPath = annualPath(profile.id, layer, compare.right)
-  } else if (profile && layer === 'land_cover_change' && profile.land_cover_change.result) {
-    path = `${profile.id}/land-cover-change.png`
-  } else if (profile && isTerrain(layer) && profile.terrain.result) {
-    path = terrainPath(profile.id, layer)
-  }
+  const [path, rightPath] = layerImages(profile, layer, year, compare)
   const loads = useImageLayer(map, 'land-cover', 'clip-right', path, callbacks)
   const rightLoads = useImageLayer(map, 'land-cover-right', 'clip-end', rightPath, callbacks)
 

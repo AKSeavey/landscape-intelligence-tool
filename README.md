@@ -12,6 +12,7 @@ LIT runs on your own computer. It needs no account, API key, paid service or lan
 - Play land cover from 1985 to today with a time slider, swipe between two years, and graph the trend.
 - Measure impervious surface for every year, split into roads and other built surfaces.
 - Map elevation, slope, aspect and hillshade, and find contiguous low-slope land under a limit you choose.
+- Measure plant greenness (NDVI), moisture (NDMI) and likely open water (NDWI) from the clearest recent Sentinel-2 day.
 - Fade any overlay from 0 to 100% over an aerial photo.
 - Save the map as an image with its legend, scale, north arrow and sources, from the current view or a dragged rectangle.
 - Measure overlap with RESOLVE 2017 biomes and EPA Level III and IV ecoregions.
@@ -20,7 +21,7 @@ LIT runs on your own computer. It needs no account, API key, paid service or lan
 
 Land cover and EPA ecoregions cover the conterminous United States. Biomes and satellite search work worldwide.
 
-Not built yet: vegetation indices, soils, hydrology and an MCP server. See the [backlog](docs/backlog.md).
+Not built yet: soils, hydrology and an MCP server. See the [backlog](docs/backlog.md).
 
 ## Install and run
 
