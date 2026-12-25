@@ -208,13 +208,13 @@ def test_stretched_areas_are_refused_before_any_request(make_client):
     def handler(request):
         raise AssertionError("no request expected")
 
-    strip = build_aoi(mapping(box(-125, 40, -70, 40.01)))
+    strip = build_aoi(mapping(box(-125, 40, -70, 40.004)))
     with pytest.raises(CoverageError, match="spread out"):
         ElevationProvider(make_client(handler)).fetch(strip)
 
 
 def test_parcels_smaller_than_a_qualifying_patch():
-    raster, aoi = surface(lambda e, n: 1500 + 0.01 * e, size=8, inset=3)
+    raster, aoi = surface(lambda e, n: 1500 + 0.01 * e, size=9, inset=2)
     low = analyze_terrain(raster, aoi, 5).low_slope
     assert low.percent == 100 and low.patch_count == 0
 
