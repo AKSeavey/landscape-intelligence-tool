@@ -5,6 +5,7 @@ from datetime import date
 import httpx
 import numpy as np
 import pytest
+from affine import Affine
 from rasterio.io import MemoryFile
 
 from lit_core import export
@@ -197,3 +198,13 @@ def test_vegetation_reaches_the_exports(engine):
                 values = dataset.read(1, masked=True)
                 assert dataset.tags()["observed"] == "2026-07-04"
         assert values.mask.any() and -1 <= values.min() <= values.max() <= 1
+
+
+def test_coarse_pixels_with_any_cloud_are_left_out(make_client, monkeypatch):
+    fine = np.full((4, 4), 4, np.uint8)
+    fine[0, 1] = 9  # one cloudy 20 m cell inside the first 40 m pixel
+    provider = SentinelPixelProvider(make_client())
+    monkeypatch.setattr(provider, "_read", lambda url, grid, how: fine)
+    grid = sentinel.Grid(np.zeros((2, 2), np.float32), Affine(40, 0, 0, 0, -40, 0), "EPSG:32613")
+    clear = provider._clear([sentinel.scene_files(sentinel_item())], grid)
+    assert clear.tolist() == [[False, True], [True, True]]

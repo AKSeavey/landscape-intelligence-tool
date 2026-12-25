@@ -38,6 +38,7 @@ MASK = "scl"
 # Scene classification values kept: dark or shaded ground, vegetation, bare, water, unclassified.
 CLEAR_CLASSES = (2, 4, 5, 6, 7)
 PIXEL_SIZES = (10, 20, 40, 80)
+MASK_PIXEL = 20
 MAX_PIXELS = 8_000_000
 MAX_ITEMS = 100
 MAX_DATES_CHECKED = 3
@@ -249,7 +250,20 @@ class SentinelPixelProvider:
         return Reflectance(bands, clear.result(), grid.transform, grid.crs, source)
 
     def _clear(self, scenes: list[SceneFiles], grid: Grid) -> NDArray[np.bool_]:
-        return np.isin(self._mosaic(scenes, MASK, grid, Resampling.nearest), CLEAR_CLASSES)
+        """Pixels without any cloud, so averaging bands never mixes cloud in."""
+        height, width = grid.data.shape
+        split = max(1, int(grid.transform.a) // MASK_PIXEL)
+        fine = Grid(
+            np.broadcast_to(np.float32(0), (height * split, width * split)),
+            grid.transform * Affine.scale(1 / split),
+            grid.crs,
+        )
+        classes = np.zeros(fine.data.shape, np.uint8)
+        for scene in scenes:
+            raw = self._read(scene.bands[MASK].url, fine, Resampling.nearest)
+            np.copyto(classes, raw, where=classes == 0)
+        clear = np.isin(classes, CLEAR_CLASSES)
+        return clear.reshape(height, split, width, split).all(axis=(1, 3))
 
     def _band(self, scenes: list[SceneFiles], name: str, grid: Grid) -> NDArray[np.float32]:
         how = Resampling.nearest if grid.transform.a == PIXEL_SIZES[0] else Resampling.average
